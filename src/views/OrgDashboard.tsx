@@ -1,107 +1,160 @@
-import React, { useState } from 'react';
-import { useMockDb } from '../context/MockDbContext';
-import { calculateSavings } from '../utils/savingsCalculator';
-import { 
-  ResponsiveContainer, 
-  LineChart, 
-  Line, 
-  XAxis, 
-  YAxis, 
-  CartesianGrid, 
-  Tooltip 
+import React, { useEffect, useState } from 'react';
+import { useData } from '../context/DataContext';
+import { calculateSavings, getDefaultInputs } from '../utils/savingsCalculator';
+import { DynamicCalculatorInputs } from '../components/DynamicCalculatorInputs';
+import { VerifiedBadge } from '../components/VerifiedBadge';
+import type { Bid, CalculatorInputs, DisposalLog, Requirement } from '../types/ecosync';
+import {
+  CartesianGrid,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
 } from 'recharts';
-import { 
-  TrendingUp, 
-  Leaf, 
-  Trash2, 
-  Activity, 
-  Briefcase, 
-  PlusCircle, 
-  Download, 
+import {
+  Activity,
+  Briefcase,
   CheckCircle,
-  Truck
+  Download,
+  Leaf,
+  PlusCircle,
+  Recycle,
+  Trash2,
+  TrendingUp,
+  Truck,
+  X,
 } from 'lucide-react';
 
 export const OrgDashboard: React.FC = () => {
-  const { 
+  const {
     currentUser,
-    categories, 
-    requirements, 
-    bids, 
-    disposalLogs, 
+    activeCategories,
+    requirements,
+    bids,
+    disposalLogs,
+    recyclers,
     postRequirement,
-    acceptBid
-  } = useMockDb();
+    cancelRequirement,
+    acceptBid,
+  } = useData();
 
   const [activeTab, setActiveTab] = useState<'analyze' | 'procure' | 'dispose'>('analyze');
 
-  // Calculator States
-  const [selectedCatId, setSelectedCatId] = useState(categories[0]?.id || 't8-led');
-  const [quantity, setQuantity] = useState(500);
-  const [runtimeHrs, setRuntimeHrs] = useState(12);
-  const [electricityRate, setElectricityRate] = useState(8);
+  const [selectedCatId, setSelectedCatId] = useState<string>(activeCategories[0]?.id || '');
+  const selectedCategory =
+    activeCategories.find((c) => c.id === selectedCatId) || activeCategories[0];
+
+  const [inputs, setInputs] = useState<CalculatorInputs>(() =>
+    selectedCategory ? getDefaultInputs(selectedCategory) : { quantity: 1 }
+  );
+  const [horizonYears, setHorizonYears] = useState<number>(
+    selectedCategory ? Math.min(25, Math.max(5, selectedCategory.lifespanYears)) : 10
+  );
+
   const [postSuccess, setPostSuccess] = useState(false);
-
-  const selectedCategory = categories.find(c => c.id === selectedCatId) || categories[0];
-  const savings = selectedCategory 
-    ? calculateSavings(selectedCategory, quantity, runtimeHrs, electricityRate)
-    : null;
-
+  const [actionError, setActionError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [expandedReqId, setExpandedReqId] = useState<string | null>(null);
 
-  const myRequirements = requirements.filter(r => r.orgId === currentUser?.id);
-  const myDisposals = disposalLogs.filter(d => d.orgId === currentUser?.id);
+  // Explicit Recycler Selection Modal State on Bid Acceptance
+  const [pendingAccept, setPendingAccept] = useState<{ req: Requirement; bid: Bid } | null>(null);
+  const [selectedRecyclerId, setSelectedRecyclerId] = useState<string>('');
+
+  useEffect(() => {
+    if (!selectedCategory) return;
+    setInputs(getDefaultInputs(selectedCategory));
+    setHorizonYears(Math.min(25, Math.max(5, selectedCategory.lifespanYears)));
+  }, [selectedCategory]);
+
+  const savings = selectedCategory
+    ? calculateSavings(selectedCategory, inputs, horizonYears)
+    : null;
+
+  const myRequirements = requirements.filter((r) => r.orgId === currentUser?.id);
+  const myDisposals = disposalLogs.filter((d) => d.orgId === currentUser?.id);
 
   const totalWasteDivertedKg = myDisposals
-    .filter(d => d.status === 'Recycled')
+    .filter((d) => d.status === 'Recycled')
     .reduce((acc, curr) => acc + curr.toxicWasteDivertedKg, 0);
 
-  const completedRequirements = requirements.filter(r => r.orgId === currentUser?.id && r.status === 'Fulfilled');
-  const totalCO2OffsetTons = completedRequirements.reduce((acc, curr) => {
-    const cat = categories.find(c => c.id === curr.categoryId);
-    if (!cat) return acc;
-    const calc = calculateSavings(cat, curr.quantity, curr.runtimeHrs, curr.electricityRate);
-    return acc + calc.co2OffsetTons;
-  }, 0);
+  const completedRequirements = myRequirements.filter((r) => r.status === 'Fulfilled');
+  const totalCO2OffsetTons = completedRequirements.reduce(
+    (acc, curr) => acc + (curr.projectedMetrics?.co2OffsetTons || 0),
+    0
+  );
 
-  const formatCurrency = (val: number) => {
-    return new Intl.NumberFormat('en-IN', {
+  const formatCurrency = (val: number) =>
+    new Intl.NumberFormat('en-IN', {
       style: 'currency',
       currency: 'INR',
-      maximumFractionDigits: 0
+      maximumFractionDigits: 0,
     }).format(val);
-  };
 
-  const handlePostMarketplace = () => {
+  const handlePostMarketplace = async () => {
     if (!selectedCategory) return;
-    postRequirement(selectedCatId, quantity, runtimeHrs, electricityRate);
+    setActionError('');
+    setSubmitting(true);
+    const res = await postRequirement(selectedCategory, inputs);
+    setSubmitting(false);
+    if (res.error) {
+      setActionError(res.error);
+      return;
+    }
     setPostSuccess(true);
     setTimeout(() => {
       setPostSuccess(false);
       setActiveTab('procure');
-    }, 1500);
+    }, 1000);
   };
 
-  const handleDownloadCertificate = (log: any) => {
+  const openAcceptModal = (req: Requirement, bid: Bid) => {
+    setActionError('');
+    setPendingAccept({ req, bid });
+    setSelectedRecyclerId(recyclers[0]?.id || '');
+  };
+
+  const handleConfirmAcceptBid = async () => {
+    if (!pendingAccept || !selectedRecyclerId) return;
+    setActionError('');
+    setSubmitting(true);
+    const res = await acceptBid(
+      pendingAccept.req.id,
+      pendingAccept.bid.id,
+      selectedRecyclerId
+    );
+    setSubmitting(false);
+    if (res.error) {
+      setActionError(res.error);
+      return;
+    }
+    setPendingAccept(null);
+    setActiveTab('dispose');
+  };
+
+  const handleDownloadCertificate = (log: DisposalLog) => {
     const content = `ECOSYNC ESG COMPLIANCE CERTIFICATE
 -----------------------------------------
-Certificate ID: CERT-${log.id.toUpperCase()}
+Certificate ID: ${log.certificateCode || `CERT-${log.id.toUpperCase()}`}
 Issue Date: ${log.lastUpdated}
 Organization: ${log.orgName}
-Recycling Partner: ${log.recyclerName}
+Recycling Partner: ${log.recyclerName} (${log.recyclerVerified ? 'Verified Partner' : 'Standard Account'})
 Material Recycled: ${log.categoryName}
 Quantity: ${log.quantity} units
 Total E-Waste Diverted: ${log.toxicWasteDivertedKg} kg
+Material Breakdown: Metals ${log.ewasteBreakdown.metalsKg} kg | Plastics ${log.ewasteBreakdown.plasticsKg} kg | Hazardous ${log.ewasteBreakdown.hazardousKg} kg
+Hazard Streams: ${(log.ewasteBreakdown.hazardTags || []).join(', ') || 'None specified'}
 
 Status: Certified Environmentally Recovered & Recycled.
 -----------------------------------------
 EcoSync Compliance Registry`;
-    
+
     const blob = new Blob([content], { type: 'text/plain' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `EcoSync_Certificate_${log.id}.txt`;
+    link.download = `EcoSync_Certificate_${log.certificateCode || log.id}.txt`;
     link.click();
     URL.revokeObjectURL(url);
   };
@@ -109,224 +162,256 @@ EcoSync Compliance Registry`;
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
       {/* Dashboard Subheader Navigation */}
-      <div className="flex justify-between items-center border-b border-slate-200 pb-4">
+      <div className="flex flex-wrap justify-between items-center gap-4 border-b border-slate-200 pb-4 bg-white/80 backdrop-blur-sm p-4 rounded-2xl shadow-sm">
         <div>
-          <h2 className="text-xl font-extrabold text-slate-900">Client Dashboard</h2>
-          <p className="text-xs text-slate-500">Manage savings projections, bid procurements, and circular e-waste flows.</p>
+          <div className="flex items-center gap-2 flex-wrap">
+            <h2 className="text-xl font-extrabold text-slate-900">Organization Dashboard</h2>
+            {currentUser && <VerifiedBadge isVerified={currentUser.isVerified} />}
+          </div>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Model infrastructure upgrades, compare vendor bids, choose recyclers, and track ESG compliance.
+          </p>
         </div>
         <div className="flex bg-slate-100 border border-slate-200 rounded-lg p-1 text-xs shadow-inner">
           <button
+            type="button"
             onClick={() => setActiveTab('analyze')}
             className={`px-4 py-2 font-bold rounded transition ${
-              activeTab === 'analyze' 
-                ? 'bg-emerald-600 text-white shadow-sm' 
-                : 'text-slate-650 hover:text-slate-900'
+              activeTab === 'analyze'
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             1. Analyze
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab('procure')}
             className={`px-4 py-2 font-bold rounded transition ${
-              activeTab === 'procure' 
-                ? 'bg-emerald-600 text-white shadow-sm' 
-                : 'text-slate-650 hover:text-slate-900'
+              activeTab === 'procure'
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            2. Procure
+            2. Procure ({myRequirements.length})
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab('dispose')}
             className={`px-4 py-2 font-bold rounded transition ${
-              activeTab === 'dispose' 
-                ? 'bg-emerald-600 text-white shadow-sm' 
-                : 'text-slate-650 hover:text-slate-900'
+              activeTab === 'dispose'
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            3. Dispose (Circular)
+            3. Dispose ({myDisposals.length})
           </button>
         </div>
       </div>
 
+      {actionError && (
+        <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-xl text-xs font-semibold">
+          {actionError}
+        </div>
+      )}
+
       {/* ANALYZE TAB */}
-      {activeTab === 'analyze' && savings && (
-        <div className="space-y-8 animate-fade-in">
-          {/* Main Calculator */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 bg-white border border-slate-200 p-6 rounded-2xl shadow-sm">
-            {/* Inputs */}
-            <div className="space-y-6">
-              <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                <Activity size={18} className="text-emerald-600" />
-                Decarbonization Calculator
-              </h3>
-              
-              <div className="space-y-2">
-                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider">Hardware Category</label>
-                <select
-                  value={selectedCatId}
-                  onChange={(e) => setSelectedCatId(e.target.value)}
-                  className="w-full px-3 py-2.5 bg-slate-50 border border-slate-250 rounded text-slate-900 focus:outline-none focus:border-emerald-500"
+      {activeTab === 'analyze' && savings && selectedCategory && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 bg-white border border-slate-200 p-6 rounded-2xl shadow-sm">
+          <div className="space-y-5">
+            <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+              <Activity size={18} className="text-emerald-600" />
+              Decarbonization &amp; TCO Calculator
+            </h3>
+
+            <DynamicCalculatorInputs
+              categories={activeCategories}
+              selectedCatId={selectedCategory.id}
+              onSelectCategory={(id) => setSelectedCatId(id)}
+              inputs={inputs}
+              onChangeInput={(key, val) => setInputs((prev) => ({ ...prev, [key]: val }))}
+              horizonYears={horizonYears}
+              onChangeHorizon={setHorizonYears}
+              compact
+            />
+
+            <div>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handlePostMarketplace}
+                className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-bold rounded-lg flex items-center justify-center gap-2 transition shadow"
+              >
+                <PlusCircle size={16} />
+                {submitting ? 'Posting...' : 'Post Requirement to Marketplace'}
+              </button>
+              {postSuccess && (
+                <p className="text-xs text-center text-emerald-600 font-semibold mt-2">
+                  Requirement posted! Routing to Procurement board...
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* Calculations Output */}
+          <div className="flex flex-col justify-between space-y-6">
+            <div className="grid grid-cols-2 gap-4">
+              <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Annual Return (ROI)
+                </span>
+                <p
+                  className={`text-xl font-bold font-mono mt-1 ${
+                    savings.annualSavings >= 0 ? 'text-emerald-600' : 'text-red-600'
+                  }`}
                 >
-                  {categories.map(cat => (
-                    <option key={cat.id} value={cat.id}>{cat.name}</option>
-                  ))}
-                </select>
+                  {formatCurrency(savings.annualSavings)}
+                </p>
               </div>
-
-              <div className="space-y-2">
-                <div className="flex justify-between text-xs">
-                  <label className="font-bold text-slate-500 uppercase tracking-wider">QUANTITY</label>
-                  <span className="text-emerald-650 font-mono font-bold">{quantity.toLocaleString()} units</span>
-                </div>
-                <input
-                  type="range"
-                  min="10"
-                  max="5000"
-                  step="10"
-                  value={quantity}
-                  onChange={(e) => setQuantity(parseInt(e.target.value))}
-                  className="w-full accent-emerald-605 bg-slate-200 h-1.5 rounded cursor-pointer"
-                />
+              <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Payback Period
+                </span>
+                <p className="text-xl font-bold text-slate-900 font-mono mt-1">
+                  {savings.breakevenYears === null ? 'No payback' : `${savings.breakevenYears} Yrs`}
+                </p>
               </div>
-
-              <div className="space-y-2">
-                <div className="flex justify-between text-xs">
-                  <label className="font-bold text-slate-500 uppercase tracking-wider">RUNTIME</label>
-                  <span className="text-emerald-650 font-mono font-bold">{runtimeHrs} hours / day</span>
-                </div>
-                <input
-                  type="range"
-                  min="1"
-                  max="24"
-                  step="1"
-                  value={runtimeHrs}
-                  onChange={(e) => setRuntimeHrs(parseInt(e.target.value))}
-                  className="w-full accent-emerald-605 bg-slate-200 h-1.5 rounded cursor-pointer"
-                />
+              <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Carbon Offset
+                </span>
+                <p className="text-xl font-bold text-teal-600 font-mono mt-1">
+                  {savings.co2OffsetTons} Tons
+                </p>
               </div>
-
-              <div className="space-y-2">
-                <div className="flex justify-between text-xs">
-                  <label className="font-bold text-slate-500 uppercase tracking-wider">ELECTRICITY RATE</label>
-                  <span className="text-emerald-650 font-mono font-bold">₹{electricityRate} / kWh</span>
-                </div>
-                <input
-                  type="range"
-                  min="3"
-                  max="20"
-                  step="0.5"
-                  value={electricityRate}
-                  onChange={(e) => setElectricityRate(parseFloat(e.target.value))}
-                  className="w-full accent-emerald-605 bg-slate-200 h-1.5 rounded cursor-pointer"
-                />
-              </div>
-
-              <div className="pt-2">
-                <button
-                  onClick={handlePostMarketplace}
-                  className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded flex items-center justify-center gap-2 transition shadow"
-                >
-                  <PlusCircle size={16} />
-                  Post Requirement to Marketplace
-                </button>
-                {postSuccess && (
-                  <p className="text-xs text-center text-emerald-600 font-semibold mt-2">
-                    Requirement successfully posted! Routing to Procurement board...
-                  </p>
-                )}
+              <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Pending E-Waste
+                </span>
+                <p className="text-xl font-bold text-amber-600 font-mono mt-1">
+                  {savings.eWasteWeightKg.toLocaleString()} kg
+                </p>
               </div>
             </div>
 
-            {/* Calculations Output */}
-            <div className="flex flex-col justify-between space-y-6">
-              <div className="grid grid-cols-2 gap-4">
-                <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Annual Return (ROI)</span>
-                  <p className="text-xl font-bold text-emerald-605 font-mono mt-1">{formatCurrency(savings.annualSavings)}</p>
-                </div>
-                <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Payback Period</span>
-                  <p className="text-xl font-bold text-slate-900 font-mono mt-1">{savings.breakevenYears} Yrs</p>
-                </div>
-                <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Carbon offset</span>
-                  <p className="text-xl font-bold text-teal-650 font-mono mt-1">{savings.co2OffsetTons} Tons</p>
-                </div>
-                <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Pending E-Waste</span>
-                  <p className="text-xl font-bold text-amber-600 font-mono mt-1">{savings.eWasteWeightKg.toLocaleString()} kg</p>
-                </div>
-              </div>
-
-              {/* TCO Mini Line chart */}
-              <div className="bg-slate-50 p-4 border border-slate-200 rounded-lg space-y-2">
-                <h4 className="text-xs font-bold text-slate-800">Break-Even Chart Preview</h4>
-                <div className="h-44 text-[10px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={savings.tcoData} margin={{ top: 5, right: 5, left: 5, bottom: 5 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                      <XAxis dataKey="year" stroke="#718096" />
-                      <YAxis stroke="#718096" tickFormatter={(v) => `${(v/1000).toFixed(0)}k`} />
-                      <Tooltip contentStyle={{ backgroundColor: '#ffffff', borderColor: '#e2e8f0' }} />
-                      <Line type="monotone" dataKey="legacyCost" stroke="#f59e0b" name="Legacy Cost" dot={false} />
-                      <Line type="monotone" dataKey="upgradeCost" stroke="#10b981" name="Upgrade Cost" dot={false} />
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
+            <div className="bg-slate-50 p-4 border border-slate-200 rounded-lg space-y-2">
+              <h4 className="text-xs font-bold text-slate-800">
+                {savings.horizonYears}-Year Break-Even Chart Preview
+              </h4>
+              <div className="h-48 text-[10px]">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart
+                    data={savings.tcoData}
+                    margin={{ top: 5, right: 5, left: 5, bottom: 5 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                    <XAxis dataKey="year" stroke="#64748b" />
+                    <YAxis stroke="#64748b" tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
+                    <Tooltip
+                      contentStyle={{ backgroundColor: '#ffffff', borderColor: '#e2e8f0' }}
+                      formatter={(val: any) => [formatCurrency(Number(val)), '']}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="legacyCost"
+                      stroke="#f59e0b"
+                      name="Legacy Cost"
+                      dot={false}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="upgradeCost"
+                      stroke="#10b981"
+                      name="Upgrade Cost"
+                      dot={false}
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
               </div>
             </div>
+
+            <p className="text-xs text-slate-500 bg-slate-50 p-3 rounded-lg border border-slate-200">
+              {savings.formulaSummary}
+            </p>
           </div>
         </div>
       )}
 
       {/* PROCURE TAB */}
       {activeTab === 'procure' && (
-        <div className="space-y-6 animate-fade-in bg-white border border-slate-200 p-6 rounded-2xl shadow-sm">
+        <div className="space-y-6 bg-white border border-slate-200 p-6 rounded-2xl shadow-sm">
           <div>
             <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
               <Briefcase size={20} className="text-emerald-600" />
               Active Procurement Requests
             </h3>
-            <p className="text-slate-550 text-xs mt-1">Accept bids submitted by verified suppliers. Acceptance automatically generates the circular disposal log.</p>
+            <p className="text-slate-500 text-xs mt-1">
+              Review vendor quotations and choose your preferred Recycler when accepting a bid.
+            </p>
           </div>
 
           {myRequirements.length === 0 ? (
             <div className="text-center py-10 border border-dashed border-slate-200 rounded-lg text-slate-400 text-sm">
-              No procurement requirements posted. Go to the "Analyze" tab to list one.
+              No procurement requirements posted. Go to the &quot;Analyze&quot; tab to list one.
             </div>
           ) : (
             <div className="space-y-4">
-              {myRequirements.map(req => {
-                const reqBids = bids.filter(b => b.requirementId === req.id);
+              {myRequirements.map((req) => {
+                const reqBids = bids.filter((b) => b.requirementId === req.id);
                 const isExpanded = expandedReqId === req.id;
+                const qty = req.inputValues.quantity || 1;
 
                 return (
-                  <div key={req.id} className="border border-slate-200 rounded-xl overflow-hidden bg-slate-50/50 shadow-sm">
-                    {/* Header Row */}
-                    <div 
+                  <div
+                    key={req.id}
+                    className="border border-slate-200 rounded-xl overflow-hidden bg-slate-50/50 shadow-sm"
+                  >
+                    <div
                       onClick={() => setExpandedReqId(isExpanded ? null : req.id)}
                       className="p-4 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 hover:bg-slate-50 transition cursor-pointer"
                     >
                       <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-bold text-slate-900">{req.categoryName}</span>
-                          <span className={`text-[10px] px-2 py-0.5 rounded font-bold border ${
-                            req.status === 'Open' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
-                            req.status === 'Bidding' ? 'bg-blue-50 text-blue-700 border-blue-200' :
-                            'bg-slate-100 text-slate-500 border-slate-250'
-                          }`}>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-sm font-bold text-slate-900">
+                            {req.categorySnapshot.name}
+                          </span>
+                          <span
+                            className={`text-[10px] px-2 py-0.5 rounded font-bold border ${
+                              req.status === 'Open'
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : req.status === 'Bidding'
+                                ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                : req.status === 'Cancelled'
+                                ? 'bg-red-50 text-red-700 border-red-200'
+                                : 'bg-slate-100 text-slate-600 border-slate-200'
+                            }`}
+                          >
                             {req.status}
                           </span>
                         </div>
                         <p className="text-xs text-slate-500 font-mono">
-                          Quantity: {req.quantity.toLocaleString()} units | Posted: {req.datePosted}
+                          Qty: {qty.toLocaleString()} {req.categorySnapshot.unitLabel}(s) | Est.
+                          E-Waste: {req.projectedMetrics.eWasteWeightKg.toLocaleString()} kg |
+                          Posted: {req.datePosted}
                         </p>
                       </div>
 
                       <div className="flex items-center gap-3">
+                        {(req.status === 'Open' || req.status === 'Bidding') && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              cancelRequirement(req.id);
+                            }}
+                            className="px-2.5 py-1 text-[11px] font-bold text-red-600 hover:bg-red-50 border border-red-200 rounded"
+                          >
+                            Cancel
+                          </button>
+                        )}
                         <div className="text-right text-xs">
-                          <p className="text-slate-500 font-semibold">Total Bids Received</p>
-                          <p className="font-bold text-slate-805">{reqBids.length} proposals</p>
+                          <p className="text-slate-500 font-semibold">Bids Received</p>
+                          <p className="font-bold text-slate-800">{reqBids.length} proposals</p>
                         </div>
                         <span className="text-slate-400 text-lg font-mono">
                           {isExpanded ? '−' : '+'}
@@ -334,52 +419,77 @@ EcoSync Compliance Registry`;
                       </div>
                     </div>
 
-                    {/* Bids dropdown */}
                     {isExpanded && (
                       <div className="p-4 bg-white border-t border-slate-200 space-y-4">
-                        <h4 className="text-xs font-bold text-slate-600 uppercase tracking-wider">Vendor Bids Overview</h4>
+                        <h4 className="text-xs font-bold text-slate-600 uppercase tracking-wider">
+                          Vendor Bids Overview
+                        </h4>
                         {reqBids.length === 0 ? (
-                          <p className="text-xs text-slate-450 italic py-2">No vendor bids submitted yet. Check back soon.</p>
+                          <p className="text-xs text-slate-400 italic py-2">
+                            No vendor bids submitted yet.
+                          </p>
                         ) : (
                           <div className="overflow-x-auto text-xs">
                             <table className="w-full text-left border-collapse">
                               <thead>
-                                <tr className="border-b border-slate-200 text-slate-450 uppercase tracking-wider font-bold">
-                                  <th className="py-2 px-1">Vendor Name</th>
+                                <tr className="border-b border-slate-200 text-slate-500 uppercase tracking-wider font-bold">
+                                  <th className="py-2 px-1">Vendor</th>
                                   <th className="py-2 px-1">Rating</th>
                                   <th className="py-2 px-1">Unit Price</th>
                                   <th className="py-2 px-1">Total Quote</th>
-                                  <th className="py-2 px-1">Delivery Time</th>
+                                  <th className="py-2 px-1">Warranty / ETA</th>
                                   <th className="py-2 px-1 text-right">Action</th>
                                 </tr>
                               </thead>
                               <tbody>
-                                {reqBids.map(bid => (
-                                  <tr key={bid.id} className="border-b border-slate-100 text-slate-700">
-                                    <td className="py-3 px-1 text-slate-900 font-bold">{bid.vendorName}</td>
-                                    <td className="py-3 px-1 text-amber-500 font-semibold">★ {bid.rating.toFixed(1)}</td>
-                                    <td className="py-3 px-1 font-mono">₹{bid.pricePerUnit}</td>
-                                    <td className="py-3 px-1 font-mono text-slate-900 font-bold">₹{bid.totalAmount.toLocaleString()}</td>
-                                    <td className="py-3 px-1">{bid.deliveryTimelineDays} days</td>
+                                {reqBids.map((bid) => (
+                                  <tr
+                                    key={bid.id}
+                                    className="border-b border-slate-100 text-slate-700"
+                                  >
+                                    <td className="py-3 px-1">
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        <span className="text-slate-900 font-bold">
+                                          {bid.vendorName}
+                                        </span>
+                                        <VerifiedBadge isVerified={bid.vendorVerified} compact />
+                                      </div>
+                                      {bid.vendorNotes && (
+                                        <p className="text-[10px] text-slate-500 mt-0.5">
+                                          {bid.vendorNotes}
+                                        </p>
+                                      )}
+                                    </td>
+                                    <td className="py-3 px-1 text-amber-500 font-semibold">
+                                      ★ {bid.rating.toFixed(1)}
+                                    </td>
+                                    <td className="py-3 px-1 font-mono">
+                                      ₹{bid.pricePerUnit.toLocaleString()}
+                                    </td>
+                                    <td className="py-3 px-1 font-mono text-slate-900 font-bold">
+                                      ₹{bid.totalAmount.toLocaleString()}
+                                    </td>
+                                    <td className="py-3 px-1">
+                                      {bid.warrantyYears}y warranty • {bid.deliveryTimelineDays}d
+                                    </td>
                                     <td className="py-3 px-1 text-right">
                                       {bid.status === 'Accepted' ? (
                                         <span className="inline-flex items-center gap-1 text-[10px] text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded font-bold border border-emerald-200">
                                           Accepted
                                         </span>
-                                      ) : bid.status === 'Rejected' ? (
-                                        <span className="text-[10px] text-slate-400 bg-slate-100 px-2 py-0.5 rounded">
-                                          Closed
-                                        </span>
-                                      ) : req.status === 'Fulfilled' ? (
+                                      ) : bid.status === 'Rejected' ||
+                                        req.status === 'Fulfilled' ||
+                                        req.status === 'Cancelled' ? (
                                         <span className="text-[10px] text-slate-400 bg-slate-100 px-2 py-0.5 rounded">
                                           Closed
                                         </span>
                                       ) : (
                                         <button
-                                          onClick={() => acceptBid(req.id, bid.id)}
+                                          type="button"
+                                          onClick={() => openAcceptModal(req, bid)}
                                           className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded transition shadow"
                                         >
-                                          Accept Bid
+                                          Accept &amp; Pick Recycler
                                         </button>
                                       )}
                                     </td>
@@ -401,34 +511,43 @@ EcoSync Compliance Registry`;
 
       {/* DISPOSE TAB */}
       {activeTab === 'dispose' && (
-        <div className="space-y-6 animate-fade-in">
-          {/* ESG Metrics Summary card */}
+        <div className="space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 bg-white border border-slate-200 p-6 rounded-2xl shadow-sm">
             <div>
               <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
                 <Leaf className="text-emerald-600" size={20} />
                 Corporate ESG Performance Card
               </h3>
-              <p className="text-slate-550 text-xs mt-1">Audit-ready documentation and compliance certificates for scope-3 infrastructure disposal.</p>
-              
+              <p className="text-slate-500 text-xs mt-1">
+                Audit-ready documentation and compliance certificates for infrastructure disposal.
+              </p>
+
               <div className="mt-6 space-y-4">
                 <div className="flex items-center gap-3">
                   <div className="p-2.5 rounded-lg bg-emerald-50 text-emerald-600 border border-emerald-100">
                     <Trash2 size={20} />
                   </div>
                   <div>
-                    <p className="text-slate-450 text-[10px] uppercase font-bold tracking-wider">Toxic Waste Diverted</p>
-                    <p className="text-xl font-black text-slate-900 font-mono mt-0.5">{totalWasteDivertedKg.toLocaleString()} kg</p>
+                    <p className="text-slate-500 text-[10px] uppercase font-bold tracking-wider">
+                      Toxic Waste Diverted
+                    </p>
+                    <p className="text-xl font-black text-slate-900 font-mono mt-0.5">
+                      {totalWasteDivertedKg.toLocaleString()} kg
+                    </p>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-3">
-                  <div className="p-2.5 rounded-lg bg-emerald-50 text-teal-650 border border-teal-100">
+                  <div className="p-2.5 rounded-lg bg-emerald-50 text-teal-600 border border-teal-100">
                     <TrendingUp size={20} />
                   </div>
                   <div>
-                    <p className="text-slate-450 text-[10px] uppercase font-bold tracking-wider">Annual Carbon Offsets (CO2e)</p>
-                    <p className="text-xl font-black text-slate-900 font-mono mt-0.5">{totalCO2OffsetTons.toFixed(2)} Tons</p>
+                    <p className="text-slate-500 text-[10px] uppercase font-bold tracking-wider">
+                      Annual Carbon Offsets (CO2e)
+                    </p>
+                    <p className="text-xl font-black text-slate-900 font-mono mt-0.5">
+                      {totalCO2OffsetTons.toFixed(2)} Tons
+                    </p>
                   </div>
                 </div>
               </div>
@@ -440,58 +559,75 @@ EcoSync Compliance Registry`;
                   <CheckCircle size={14} className="text-emerald-600" />
                   Circular Loop Integrity
                 </p>
-                <p className="text-slate-550 text-[11px] leading-relaxed">All legacy gear decommissioned in EcoSync platform must route through certified dismantlers. This guarantees no toxic waste ends up in general landfills.</p>
+                <p className="text-slate-500 text-[11px] leading-relaxed">
+                  Every fulfilled procurement order automatically routes decommissioned legacy
+                  hardware to your chosen Recycler for verified recovery and ESG certification.
+                </p>
               </div>
               <div className="text-[10px] text-slate-500 font-mono space-y-1 mt-4 pt-3 border-t border-slate-200">
                 <p>Tracked Disposal Tasks: {myDisposals.length}</p>
-                <p>Completed Recycling Audits: {myDisposals.filter(d => d.status === 'Recycled').length}</p>
+                <p>
+                  Completed Recycling Audits:{' '}
+                  {myDisposals.filter((d) => d.status === 'Recycled').length}
+                </p>
               </div>
             </div>
           </div>
 
-          {/* Disposal tracking logs */}
           <div className="bg-white border border-slate-200 p-6 rounded-2xl space-y-4 shadow-sm">
             <h4 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
               <Truck className="text-emerald-600" size={16} />
-              Material Disposal & E-Waste Pipeline
+              Material Disposal &amp; E-Waste Pipeline
             </h4>
-            
+
             {myDisposals.length === 0 ? (
-              <p className="text-xs text-slate-450 italic py-4 text-center border border-dashed border-slate-200 rounded-lg">
-                No active disposal cycles. Once a procurement bid is accepted, tracking logs populate here automatically.
+              <p className="text-xs text-slate-400 italic py-4 text-center border border-dashed border-slate-200 rounded-lg">
+                No active disposal cycles. Accept a vendor bid and pick a Recycler to begin.
               </p>
             ) : (
               <div className="overflow-x-auto text-xs">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-slate-200 text-slate-450 uppercase tracking-wider font-bold">
+                    <tr className="border-b border-slate-200 text-slate-500 uppercase tracking-wider font-bold">
                       <th className="py-3 px-2">Category</th>
-                      <th className="py-3 px-2">Quantity Replaced</th>
-                      <th className="py-3 px-2">Assigned Recycler</th>
+                      <th className="py-3 px-2">Qty Replaced</th>
+                      <th className="py-3 px-2">Chosen Recycler</th>
                       <th className="py-3 px-2">Diverted Waste</th>
                       <th className="py-3 px-2">Logistics State</th>
                       <th className="py-3 px-2 text-right">Compliance Doc</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {myDisposals.map(log => (
+                    {myDisposals.map((log) => (
                       <tr key={log.id} className="border-b border-slate-100 text-slate-700">
                         <td className="py-3.5 px-2 text-slate-900 font-bold">{log.categoryName}</td>
-                        <td className="py-3.5 px-2 font-mono">{log.quantity.toLocaleString()} units</td>
-                        <td className="py-3.5 px-2 text-slate-800 font-semibold">{log.recyclerName}</td>
-                        <td className="py-3.5 px-2 font-mono text-emerald-650 font-bold">{log.toxicWasteDivertedKg} kg</td>
+                        <td className="py-3.5 px-2 font-mono">{log.quantity.toLocaleString()}</td>
                         <td className="py-3.5 px-2">
-                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
-                            log.status === 'Dismantling' ? 'bg-amber-50 text-amber-700 border-amber-200' :
-                            log.status === 'In Transit' ? 'bg-blue-50 text-blue-700 border-blue-200' :
-                            'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          }`}>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-slate-800 font-semibold">{log.recyclerName}</span>
+                            <VerifiedBadge isVerified={log.recyclerVerified} compact />
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-2 font-mono text-emerald-600 font-bold">
+                          {log.toxicWasteDivertedKg} kg
+                        </td>
+                        <td className="py-3.5 px-2">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                              log.status === 'Dismantling'
+                                ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                : log.status === 'In Transit'
+                                ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            }`}
+                          >
                             {log.status}
                           </span>
                         </td>
                         <td className="py-3.5 px-2 text-right">
                           {log.certificateIssued ? (
                             <button
+                              type="button"
                               onClick={() => handleDownloadCertificate(log)}
                               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded shadow transition"
                             >
@@ -500,7 +636,7 @@ EcoSync Compliance Registry`;
                             </button>
                           ) : (
                             <span className="text-[10px] text-slate-400 italic">
-                              Awaiting Recycling (Status: {log.status})
+                              Awaiting Recycling ({log.status})
                             </span>
                           )}
                         </td>
@@ -510,6 +646,97 @@ EcoSync Compliance Registry`;
                 </table>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* RECYCLER PICKER MODAL ON BID ACCEPTANCE */}
+      {pendingAccept && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg p-6 space-y-5 shadow-2xl">
+            <div className="flex justify-between items-start">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                  <Recycle size={18} className="text-emerald-600" />
+                  Select Recycling Partner
+                </h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  Confirm bid from <strong>{pendingAccept.bid.vendorName}</strong> (₹
+                  {pendingAccept.bid.totalAmount.toLocaleString()}) and route{' '}
+                  <strong>{pendingAccept.req.projectedMetrics.eWasteWeightKg} kg</strong> of legacy
+                  equipment to a Recycler.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingAccept(null)}
+                className="p-1 text-slate-400 hover:text-slate-700"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {recyclers.length === 0 ? (
+              <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+                No Recycler accounts are registered yet. At least one Recycler must be registered
+                before completing circular procurement.
+              </div>
+            ) : (
+              <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
+                {recyclers.map((rec) => {
+                  const isSelected = selectedRecyclerId === rec.id;
+                  return (
+                    <label
+                      key={rec.id}
+                      className={`flex items-start justify-between gap-3 p-3.5 rounded-xl border cursor-pointer transition ${
+                        isSelected
+                          ? 'bg-emerald-50 border-emerald-400 ring-1 ring-emerald-400'
+                          : 'bg-slate-50 border-slate-200 hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <input
+                          type="radio"
+                          name="recycler"
+                          value={rec.id}
+                          checked={isSelected}
+                          onChange={() => setSelectedRecyclerId(rec.id)}
+                          className="mt-1 accent-emerald-600"
+                        />
+                        <div>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-bold text-sm text-slate-900">{rec.name}</span>
+                            <VerifiedBadge isVerified={rec.isVerified} compact />
+                          </div>
+                          <p className="text-[11px] text-slate-500 mt-0.5">{rec.email}</p>
+                        </div>
+                      </div>
+                      <span className="text-xs font-semibold text-amber-500">
+                        ★ {rec.rating.toFixed(1)}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="flex gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setPendingAccept(null)}
+                className="w-1/2 py-2.5 bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 rounded-lg font-bold text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={submitting || recyclers.length === 0 || !selectedRecyclerId}
+                onClick={handleConfirmAcceptBid}
+                className="w-1/2 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-lg font-bold text-xs shadow"
+              >
+                {submitting ? 'Confirming...' : 'Confirm Order & Disposal'}
+              </button>
+            </div>
           </div>
         </div>
       )}
