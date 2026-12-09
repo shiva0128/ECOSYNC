@@ -1,4 +1,4 @@
-export type UserRole = 'Admin' | 'Organization' | 'Vendor' | 'Recycler';
+export type UserRole = 'Admin' | 'Verifier' | 'Organization' | 'Vendor' | 'Recycler';
 
 export type CategoryArchetype =
   | 'power_swap'
@@ -14,6 +14,8 @@ export interface UserProfile {
   role: UserRole;
   isVerified: boolean;
   verifiedAt?: string | null;
+  verifiedBy?: string | null;
+  verifiedByName?: string | null;
   verificationNotes?: string | null;
   rating: number;
   createdAt?: string;

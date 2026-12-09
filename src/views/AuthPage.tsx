@@ -26,7 +26,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onEnterDemo 
   const [signupName, setSignupName] = useState('');
   const [signupEmail, setSignupEmail] = useState('');
   const [signupPassword, setSignupPassword] = useState('');
-  const [signupRole, setSignupRole] = useState<Exclude<UserRole, 'Admin'>>('Organization');
+  const [signupRole, setSignupRole] = useState<Exclude<UserRole, 'Admin' | 'Verifier'>>('Organization');
 
   const [resetEmail, setResetEmail] = useState('');
   const [authError, setAuthError] = useState('');
@@ -311,7 +311,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onEnterDemo 
                 </label>
                 <select
                   value={signupRole}
-                  onChange={(e) => setSignupRole(e.target.value as Exclude<UserRole, 'Admin'>)}
+                  onChange={(e) => setSignupRole(e.target.value as Exclude<UserRole, 'Admin' | 'Verifier'>)}
                   className="w-full px-4 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500 text-sm"
                 >
                   <option value="Organization">Organization (Buyer — Upgrades & ESG)</option>

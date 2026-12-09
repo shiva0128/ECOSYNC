@@ -3,6 +3,7 @@ import { DataProvider, useData } from './context/DataContext';
 import { LandingPage } from './views/LandingPage';
 import { AuthPage } from './views/AuthPage';
 import { AdminPanel } from './views/AdminPanel';
+import { VerifierDashboard } from './views/VerifierDashboard';
 import { OrgDashboard } from './views/OrgDashboard';
 import { VendorDashboard } from './views/VendorDashboard';
 import { RecyclerDashboard } from './views/RecyclerDashboard';
@@ -74,6 +75,8 @@ const AppContent: React.FC = () => {
       switch (currentUser.role) {
         case 'Admin':
           return <AdminPanel />;
+        case 'Verifier':
+          return <VerifierDashboard />;
         case 'Organization':
           return <OrgDashboard />;
         case 'Vendor':
@@ -247,6 +250,16 @@ const AppContent: React.FC = () => {
                 className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded transition font-semibold"
               >
                 Admin (Governor)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDemoRole('Verifier');
+                  handleNavigate('dashboard');
+                }}
+                className="px-2.5 py-1 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 rounded transition font-semibold"
+              >
+                Verifier (Employee)
               </button>
               <button
                 type="button"

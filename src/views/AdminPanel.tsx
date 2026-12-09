@@ -1,12 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { useData } from '../context/DataContext';
-import { VerifiedBadge } from '../components/VerifiedBadge';
+import { PartnerVerificationRegistry } from '../components/PartnerVerificationRegistry';
 import { ARCHETYPE_META, calculateSavings, getDefaultInputs } from '../utils/savingsCalculator';
 import type {
   Category,
   CategoryArchetype,
   CategorySpecs,
   InputFieldSchema,
+  UserRole,
 } from '../types/ecosync';
 import {
   Archive,
@@ -16,10 +17,9 @@ import {
   Layers,
   PlusCircle,
   RotateCcw,
-  Shield,
   ShieldAlert,
-  ShieldCheck,
   Sparkles,
+  UserCog,
   Users,
 } from 'lucide-react';
 
@@ -69,9 +69,10 @@ function buildDefaultSchemaForArchetype(
 
 export const AdminPanel: React.FC = () => {
   const {
+    currentUser,
     users,
     categories,
-    setPartnerVerification,
+    setStaffRole,
     addCategory,
     updateCategory,
     toggleCategoryActive,
@@ -79,10 +80,9 @@ export const AdminPanel: React.FC = () => {
     disposalLogs,
   } = useData();
 
-  // Partner Verification Filters
-  const [partnerFilter, setPartnerFilter] = useState<'all' | 'unverified' | 'verified'>('all');
-  const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
+  const [staffSearch, setStaffSearch] = useState('');
   const [actionError, setActionError] = useState('');
+  const [staffSuccess, setStaffSuccess] = useState('');
 
   // Guided Goods Builder State
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -129,14 +129,13 @@ export const AdminPanel: React.FC = () => {
   const [hazardTagsInput, setHazardTagsInput] = useState('Copper Winding');
   const [formSuccess, setFormSuccess] = useState('');
 
-  const nonAdminUsers = users.filter((u) => u.role !== 'Admin');
-  const verifiedUsers = nonAdminUsers.filter((u) => u.isVerified);
-  const unverifiedUsers = nonAdminUsers.filter((u) => !u.isVerified);
-
-  const filteredPartners = nonAdminUsers.filter((u) => {
-    if (partnerFilter === 'verified') return u.isVerified;
-    if (partnerFilter === 'unverified') return !u.isVerified;
-    return true;
+  const partnerUsers = users.filter((u) => u.role !== 'Admin' && u.role !== 'Verifier');
+  const verifiedUsers = partnerUsers.filter((u) => u.isVerified);
+  const staffUsers = users.filter((u) => u.role === 'Admin' || u.role === 'Verifier');
+  const searchableUsers = users.filter((u) => {
+    const q = staffSearch.trim().toLowerCase();
+    if (!q) return u.role === 'Admin' || u.role === 'Verifier';
+    return u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q);
   });
 
   const totalWasteKg = disposalLogs
@@ -335,10 +334,16 @@ export const AdminPanel: React.FC = () => {
     setTimeout(() => setFormSuccess(''), 3000);
   };
 
-  const handleToggleBadge = async (userId: string, nextVerified: boolean) => {
+  const handleChangeStaffRole = async (userId: string, newRole: UserRole) => {
     setActionError('');
-    const res = await setPartnerVerification(userId, nextVerified, noteDrafts[userId]);
-    if (res.error) setActionError(res.error);
+    setStaffSuccess('');
+    const res = await setStaffRole(userId, newRole);
+    if (res.error) {
+      setActionError(res.error);
+      return;
+    }
+    setStaffSuccess(`Updated role to ${newRole}.`);
+    setTimeout(() => setStaffSuccess(''), 2500);
   };
 
   return (
@@ -357,7 +362,7 @@ export const AdminPanel: React.FC = () => {
             <Users size={18} className="text-emerald-600" />
           </div>
           <p className="text-2xl font-black mt-2 text-slate-900">
-            {nonAdminUsers.length}{' '}
+            {partnerUsers.length}{' '}
             <span className="text-xs text-emerald-600 font-semibold">
               ({verifiedUsers.length} Verified)
             </span>
@@ -400,98 +405,85 @@ export const AdminPanel: React.FC = () => {
       </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        {/* Left: Due-Diligence & Trust Badge Registry */}
+        {/* Left: Due-Diligence, Staff Delegation & Goods Catalog */}
         <div className="lg:col-span-6 space-y-6">
+          <PartnerVerificationRegistry onError={setActionError} />
+
+          {/* Team & Role Delegation (Admin Only) */}
           <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm space-y-4">
-            <div className="flex flex-wrap justify-between items-center gap-2">
+            <div className="flex flex-wrap justify-between items-start gap-2">
               <div>
-                <h3 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
-                  <Shield className="text-emerald-600" size={20} />
-                  Due-Diligence &amp; Trust Badges
+                <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+                  <UserCog className="text-indigo-600" size={18} />
+                  Team &amp; Role Delegation
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Partners can transact immediately. Assign Verified badges after due diligence.
+                  Delegate partner verification to an employee (<strong>Verifier</strong>) without
+                  giving Goods Catalog or Admin rights. ({staffUsers.length} staff active)
                 </p>
-              </div>
-              <div className="flex bg-slate-100 p-1 rounded-lg text-[11px] font-bold">
-                {(['all', 'unverified', 'verified'] as const).map((tab) => (
-                  <button
-                    key={tab}
-                    type="button"
-                    onClick={() => setPartnerFilter(tab)}
-                    className={`px-2.5 py-1 rounded capitalize transition ${
-                      partnerFilter === tab
-                        ? 'bg-white text-slate-900 shadow-sm'
-                        : 'text-slate-500 hover:text-slate-800'
-                    }`}
-                  >
-                    {tab} (
-                    {tab === 'all'
-                      ? nonAdminUsers.length
-                      : tab === 'verified'
-                      ? verifiedUsers.length
-                      : unverifiedUsers.length}
-                    )
-                  </button>
-                ))}
               </div>
             </div>
 
-            {filteredPartners.length === 0 ? (
-              <div className="text-center py-8 border border-dashed border-slate-200 rounded-lg text-slate-400 text-xs">
-                No partners match this filter.
-              </div>
-            ) : (
-              <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
-                {filteredPartners.map((partner) => (
-                  <div
-                    key={partner.id}
-                    className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2 text-xs"
-                  >
-                    <div className="flex flex-wrap justify-between items-start gap-2">
-                      <div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-bold text-slate-900">{partner.name}</span>
-                          <VerifiedBadge isVerified={partner.isVerified} compact />
-                        </div>
-                        <p className="text-[11px] text-slate-500 mt-0.5">
-                          {partner.email} • <span className="font-mono font-semibold">{partner.role}</span>
-                        </p>
-                      </div>
-
-                      {partner.isVerified ? (
-                        <button
-                          type="button"
-                          onClick={() => handleToggleBadge(partner.id, false)}
-                          className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-red-50 border border-slate-200 hover:border-red-200 text-slate-600 hover:text-red-700 font-bold transition text-[11px]"
-                        >
-                          Revoke Badge
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleToggleBadge(partner.id, true)}
-                          className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition text-[11px] inline-flex items-center gap-1 shadow-sm"
-                        >
-                          <ShieldCheck size={12} />
-                          Award Verified Badge
-                        </button>
-                      )}
-                    </div>
-
-                    <input
-                      type="text"
-                      placeholder="Optional due-diligence note (e.g. GST & ISO-14001 verified)"
-                      value={noteDrafts[partner.id] ?? partner.verificationNotes ?? ''}
-                      onChange={(e) =>
-                        setNoteDrafts((prev) => ({ ...prev, [partner.id]: e.target.value }))
-                      }
-                      className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded text-[11px] text-slate-700 focus:outline-none focus:border-emerald-500"
-                    />
-                  </div>
-                ))}
+            {staffSuccess && (
+              <div className="p-2.5 bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs rounded-lg font-semibold">
+                {staffSuccess}
               </div>
             )}
+
+            <input
+              type="text"
+              placeholder="Search user by name or email to assign Verifier / Admin role..."
+              value={staffSearch}
+              onChange={(e) => setStaffSearch(e.target.value)}
+              className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:border-indigo-500"
+            />
+
+            <div className="space-y-2 max-h-60 overflow-y-auto pr-1 text-xs">
+              {searchableUsers.length === 0 ? (
+                <p className="text-xs text-slate-400 italic text-center py-4">
+                  No matching accounts found. Ask your employee to sign up first, then search their email here.
+                </p>
+              ) : (
+                searchableUsers.map((u) => {
+                  const isSelf = u.id === currentUser?.id;
+                  return (
+                    <div
+                      key={u.id}
+                      className="p-3 rounded-xl border border-slate-200 bg-slate-50 flex flex-wrap justify-between items-center gap-2"
+                    >
+                      <div>
+                        <p className="font-bold text-slate-900">
+                          {u.name}{' '}
+                          {isSelf && (
+                            <span className="text-[10px] text-indigo-600 font-semibold">(You)</span>
+                          )}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          {u.email} • <span className="font-mono font-semibold">{u.role}</span>
+                        </p>
+                      </div>
+                      <select
+                        value={u.role}
+                        disabled={isSelf}
+                        title={
+                          isSelf
+                            ? 'You cannot change your own Admin role'
+                            : 'Assign platform or delegated staff role'
+                        }
+                        onChange={(e) => handleChangeStaffRole(u.id, e.target.value as UserRole)}
+                        className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 disabled:opacity-60"
+                      >
+                        <option value="Admin">Admin (Full Control)</option>
+                        <option value="Verifier">Verifier (Employee — Badges Only)</option>
+                        <option value="Organization">Organization (Partner)</option>
+                        <option value="Vendor">Vendor (Partner)</option>
+                        <option value="Recycler">Recycler (Partner)</option>
+                      </select>
+                    </div>
+                  );
+                })
+              )}
+            </div>
           </div>
 
           {/* Existing Goods Catalog Management */}

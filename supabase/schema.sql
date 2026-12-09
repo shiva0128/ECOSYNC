@@ -9,7 +9,7 @@ create schema if not exists private;
 
 -- 1. ENUMS
 do $$ begin
-  create type public.user_role as enum ('Admin', 'Organization', 'Vendor', 'Recycler');
+  create type public.user_role as enum ('Admin', 'Verifier', 'Organization', 'Vendor', 'Recycler');
 exception when duplicate_object then null; end $$;
 
 do $$ begin
@@ -425,7 +425,7 @@ begin
 end;
 $$;
 
--- Admin due-diligence badge toggle
+-- Admin / Verifier due-diligence badge toggle
 create or replace function public.set_partner_verification(
   p_user_id uuid,
   p_is_verified boolean,
@@ -438,11 +438,27 @@ set search_path = ''
 as $$
 declare
   v_uid uuid;
+  v_caller_role public.user_role;
+  v_target public.profiles;
   v_profile public.profiles;
 begin
   v_uid := (select auth.uid());
-  if v_uid is null or private.current_user_role() <> 'Admin'::public.user_role then
-    raise exception 'Only Admins can update partner verification badges.';
+  v_caller_role := private.current_user_role();
+
+  if v_uid is null or v_caller_role not in ('Admin'::public.user_role, 'Verifier'::public.user_role) then
+    raise exception 'Only Admins or Verifiers can update partner verification badges.';
+  end if;
+
+  select * into v_target
+  from public.profiles
+  where id = p_user_id;
+
+  if not found then
+    raise exception 'Partner profile not found.';
+  end if;
+
+  if v_target.role in ('Admin'::public.user_role, 'Verifier'::public.user_role) then
+    raise exception 'Staff accounts cannot be modified through partner verification.';
   end if;
 
   update public.profiles
@@ -454,8 +470,53 @@ begin
   where id = p_user_id
   returning * into v_profile;
 
+  return v_profile;
+end;
+$$;
+
+-- Admin-only staff role delegation (Verifier / Admin)
+create or replace function public.set_staff_role(
+  p_user_id uuid,
+  p_new_role public.user_role
+)
+returns public.profiles
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid;
+  v_profile public.profiles;
+begin
+  v_uid := (select auth.uid());
+  if v_uid is null or private.current_user_role() <> 'Admin'::public.user_role then
+    raise exception 'Only Admins can assign or revoke staff roles.';
+  end if;
+
+  if p_user_id = v_uid and p_new_role <> 'Admin'::public.user_role then
+    raise exception 'You cannot remove your own Admin role.';
+  end if;
+
+  update public.profiles
+  set
+    role = p_new_role,
+    is_verified = case
+      when p_new_role in ('Admin'::public.user_role, 'Verifier'::public.user_role) then true
+      else is_verified
+    end,
+    verified_at = case
+      when p_new_role in ('Admin'::public.user_role, 'Verifier'::public.user_role) then now()
+      else verified_at
+    end,
+    verified_by = case
+      when p_new_role in ('Admin'::public.user_role, 'Verifier'::public.user_role) then v_uid
+      else verified_by
+    end
+  where id = p_user_id
+  returning * into v_profile;
+
   if not found then
-    raise exception 'Partner profile not found.';
+    raise exception 'User profile not found.';
   end if;
 
   return v_profile;
@@ -474,9 +535,11 @@ grant select, update on public.disposal_logs to authenticated;
 revoke execute on function public.submit_bid(uuid, numeric, integer, integer, text) from anon;
 revoke execute on function public.accept_bid(uuid, uuid, uuid) from anon;
 revoke execute on function public.set_partner_verification(uuid, boolean, text) from anon;
+revoke execute on function public.set_staff_role(uuid, public.user_role) from public, anon;
 grant execute on function public.submit_bid(uuid, numeric, integer, integer, text) to authenticated;
 grant execute on function public.accept_bid(uuid, uuid, uuid) to authenticated;
 grant execute on function public.set_partner_verification(uuid, boolean, text) to authenticated;
+grant execute on function public.set_staff_role(uuid, public.user_role) to authenticated;
 
 alter table public.profiles enable row level security;
 alter table public.categories enable row level security;
@@ -569,7 +632,7 @@ create policy "Relevant parties can read disposal logs"
   using (
     org_id = (select auth.uid())
     or recycler_id = (select auth.uid())
-    or private.current_user_role() = 'Admin'::public.user_role
+    or private.current_user_role() in ('Admin'::public.user_role, 'Verifier'::public.user_role)
   );
 
 drop policy if exists "Assigned recyclers can update disposal logs" on public.disposal_logs;

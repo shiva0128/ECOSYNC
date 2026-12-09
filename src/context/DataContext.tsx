@@ -45,13 +45,14 @@ interface DataContextType {
   bids: Bid[];
   disposalLogs: DisposalLog[];
   login: (email: string, password: string) => Promise<ActionResult>;
-  signup: (name: string, email: string, password: string, role: Exclude<UserRole, 'Admin'>) => Promise<ActionResult>;
+  signup: (name: string, email: string, password: string, role: Exclude<UserRole, 'Admin' | 'Verifier'>) => Promise<ActionResult>;
   sendPasswordReset: (email: string) => Promise<ActionResult>;
   logout: () => Promise<void>;
   enterDemoMode: (initialRole?: UserRole | 'Guest') => void;
   exitDemoMode: () => void;
   setDemoRole: (role: UserRole | 'Guest') => void;
   setPartnerVerification: (userId: string, isVerified: boolean, notes?: string) => Promise<ActionResult>;
+  setStaffRole: (userId: string, newRole: UserRole) => Promise<ActionResult>;
   addCategory: (category: Omit<Category, 'id'>) => Promise<ActionResult>;
   updateCategory: (categoryId: string, updates: Partial<Omit<Category, 'id'>>) => Promise<ActionResult>;
   toggleCategoryActive: (categoryId: string, isActive: boolean) => Promise<ActionResult>;
@@ -92,6 +93,8 @@ function mapProfile(row: Record<string, any>): UserProfile {
     role: row.role as UserRole,
     isVerified: Boolean(row.is_verified),
     verifiedAt: row.verified_at ?? null,
+    verifiedBy: row.verified_by ?? null,
+    verifiedByName: null,
     verificationNotes: row.verification_notes ?? null,
     rating: Number(row.rating ?? 5.0),
     createdAt: row.created_at,
@@ -261,7 +264,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           supabase.from('disposal_logs').select('*').order('last_updated', { ascending: false }),
         ]);
 
-        const mappedProfiles = (profilesRes.data || []).map(mapProfile);
+        const rawProfiles = (profilesRes.data || []).map(mapProfile);
+        const nameLookup = new Map(rawProfiles.map((p) => [p.id, p.name]));
+        const mappedProfiles = rawProfiles.map((p) => ({
+          ...p,
+          verifiedByName: p.verifiedBy ? nameLookup.get(p.verifiedBy) ?? null : null,
+        }));
         const profileMap = new Map(mappedProfiles.map((p) => [p.id, p]));
         const me = profileMap.get(userId) || null;
 
@@ -329,7 +337,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     name: string,
     email: string,
     password: string,
-    role: Exclude<UserRole, 'Admin'>
+    role: Exclude<UserRole, 'Admin' | 'Verifier'>
   ): Promise<ActionResult> => {
     if (!supabase) {
       return {
@@ -431,14 +439,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       .sort((a, b) => Number(b.isVerified) - Number(a.isVerified) || a.name.localeCompare(b.name));
   }, [users]);
 
-  // Admin: Trust badge toggle
+  // Admin / Verifier: Trust badge toggle
   const setPartnerVerification = async (
     userId: string,
     isVerified: boolean,
     notes?: string
   ): Promise<ActionResult> => {
-    if (!currentUser || currentUser.role !== 'Admin') {
-      return { error: 'Only Admins can manage Verified badges.' };
+    if (!currentUser || (currentUser.role !== 'Admin' && currentUser.role !== 'Verifier')) {
+      return { error: 'Only Admins or Verifiers can manage Verified badges.' };
     }
     if (isDemoMode) {
       setSandbox((prev) => ({
@@ -449,6 +457,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 ...u,
                 isVerified,
                 verifiedAt: isVerified ? new Date().toISOString() : null,
+                verifiedBy: isVerified ? currentUser.id : null,
+                verifiedByName: isVerified ? currentUser.name : null,
                 verificationNotes: notes ?? u.verificationNotes ?? null,
               }
             : u
@@ -470,6 +480,49 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       p_user_id: userId,
       p_is_verified: isVerified,
       p_notes: notes ?? null,
+    });
+    if (error) return { error: error.message };
+    await refreshData();
+    return {};
+  };
+
+  // Admin: Delegate Verifier / Admin staff roles
+  const setStaffRole = async (userId: string, newRole: UserRole): Promise<ActionResult> => {
+    if (!currentUser || currentUser.role !== 'Admin') {
+      return { error: 'Only Admins can assign or revoke staff roles.' };
+    }
+    if (userId === currentUser.id && newRole !== 'Admin') {
+      return { error: 'You cannot remove your own Admin role.' };
+    }
+    if (isDemoMode) {
+      setSandbox((prev) => ({
+        ...prev,
+        users: prev.users.map((u) =>
+          u.id === userId
+            ? {
+                ...u,
+                role: newRole,
+                isVerified: newRole === 'Admin' || newRole === 'Verifier' ? true : u.isVerified,
+                verifiedAt:
+                  newRole === 'Admin' || newRole === 'Verifier'
+                    ? new Date().toISOString()
+                    : u.verifiedAt,
+                verifiedBy:
+                  newRole === 'Admin' || newRole === 'Verifier' ? currentUser.id : u.verifiedBy,
+                verifiedByName:
+                  newRole === 'Admin' || newRole === 'Verifier'
+                    ? currentUser.name
+                    : u.verifiedByName,
+              }
+            : u
+        ),
+      }));
+      return {};
+    }
+    if (!supabase) return { error: 'Supabase not configured.' };
+    const { error } = await supabase.rpc('set_staff_role', {
+      p_user_id: userId,
+      p_new_role: newRole,
     });
     if (error) return { error: error.message };
     await refreshData();
@@ -841,6 +894,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         exitDemoMode,
         setDemoRole,
         setPartnerVerification,
+        setStaffRole,
         addCategory,
         updateCategory,
         toggleCategoryActive,

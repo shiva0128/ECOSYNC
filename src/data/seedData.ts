@@ -15,6 +15,7 @@ export const sandboxUsers: UserProfile[] = [
   { id: 'u5', name: 'BriteLight LED Suppliers', email: 'britelight@ecosync.com', role: 'Vendor', isVerified: false, rating: 4.5 },
   { id: 'u6', name: 'CleanCycle E-Waste Recyclers', email: 'cleancycle@ecosync.com', role: 'Recycler', isVerified: true, rating: 4.9 },
   { id: 'u7', name: 'EcoMelt Metals & Plastics', email: 'ecomelt@ecosync.com', role: 'Recycler', isVerified: false, rating: 4.6 },
+  { id: 'u8', name: 'Priya Sharma (Compliance)', email: 'verifier@ecosync.com', role: 'Verifier', isVerified: true, rating: 5.0 },
 ];
 
 export const initialCategories: Category[] = [
