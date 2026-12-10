@@ -132,6 +132,14 @@ export interface Bid {
   dateSubmitted: string;
 }
 
+export interface PublicImpactStats {
+  eWasteRecycledKg: number;
+  co2PreventedTons: number;
+  electricityMoneySavedInr: number;
+  partnerCount: number;
+  completedUpgrades: number;
+}
+
 export interface DisposalLog {
   id: string;
   requirementId: string;

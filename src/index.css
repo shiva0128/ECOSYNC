@@ -1,21 +1,28 @@
 @import "tailwindcss";
 
 @layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
   body {
-    background-color: #92e269; /* base vibrant green */
-    background-image: 
-      radial-gradient(at 0% 30%, #eff7ad 0%, transparent 60%),
-      radial-gradient(at 100% 0%, #b3edd7 0%, transparent 50%),
-      radial-gradient(at 100% 50%, #76d048 0%, transparent 60%),
-      radial-gradient(at 50% 100%, #e2f578 0%, transparent 50%),
-      radial-gradient(at 10% 90%, #d8ee66 0%, transparent 50%);
-    background-attachment: fixed;
-    background-size: cover;
+    background-color: #f8fafc; /* bg-slate-50 */
     color: #0f172a; /* text-slate-900 */
     font-family: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
+}
+
+/* Signature EcoSync radial mesh gradient used to bookend Hero & Final CTA */
+.ecosync-mesh-bg {
+  background-color: #92e269;
+  background-image:
+    radial-gradient(at 0% 30%, #eff7ad 0%, transparent 60%),
+    radial-gradient(at 100% 0%, #b3edd7 0%, transparent 50%),
+    radial-gradient(at 100% 50%, #76d048 0%, transparent 60%),
+    radial-gradient(at 50% 100%, #e2f578 0%, transparent 50%),
+    radial-gradient(at 10% 90%, #d8ee66 0%, transparent 50%);
 }
 
 /* Smooth transitions */
@@ -29,12 +36,12 @@
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #f1f5f9; /* bg-slate-100 */
+  background: #f1f5f9;
 }
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1; /* bg-slate-300 */
+  background: #cbd5e1;
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #10b981; /* bg-emerald-500 */
+  background: #10b981;
 }

@@ -541,6 +541,45 @@ grant execute on function public.accept_bid(uuid, uuid, uuid) to authenticated;
 grant execute on function public.set_partner_verification(uuid, boolean, text) to authenticated;
 grant execute on function public.set_staff_role(uuid, public.user_role) to authenticated;
 
+-- Public aggregate impact stats for the Landing Page Live Impact Ledger (zero PII)
+create or replace function public.get_public_impact_stats()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select jsonb_build_object(
+    'eWasteRecycledKg', coalesce((
+      select sum(toxic_waste_diverted_kg)
+      from public.disposal_logs
+      where status = 'Recycled'::public.disposal_status
+    ), 0),
+    'co2PreventedTons', coalesce((
+      select sum(coalesce((projected_metrics->>'co2OffsetTons')::numeric, 0))
+      from public.requirements
+      where status = 'Fulfilled'::public.requirement_status
+    ), 0),
+    'electricityMoneySavedInr', coalesce((
+      select sum(coalesce((projected_metrics->>'annualSavings')::numeric, 0))
+      from public.requirements
+      where status = 'Fulfilled'::public.requirement_status
+    ), 0),
+    'partnerCount', coalesce((
+      select count(*)
+      from public.profiles
+      where role in ('Organization'::public.user_role, 'Vendor'::public.user_role, 'Recycler'::public.user_role)
+    ), 0),
+    'completedUpgrades', coalesce((
+      select count(*)
+      from public.requirements
+      where status = 'Fulfilled'::public.requirement_status
+    ), 0)
+  );
+$$;
+
+grant execute on function public.get_public_impact_stats() to anon, authenticated;
+
 alter table public.profiles enable row level security;
 alter table public.categories enable row level security;
 alter table public.requirements enable row level security;

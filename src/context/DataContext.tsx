@@ -12,6 +12,7 @@ import type {
   CalculatorInputs,
   Category,
   DisposalLog,
+  PublicImpactStats,
   Requirement,
   UserProfile,
   UserRole,
@@ -44,6 +45,7 @@ interface DataContextType {
   requirements: Requirement[];
   bids: Bid[];
   disposalLogs: DisposalLog[];
+  publicStats: PublicImpactStats;
   login: (email: string, password: string) => Promise<ActionResult>;
   signup: (name: string, email: string, password: string, role: Exclude<UserRole, 'Admin' | 'Verifier'>) => Promise<ActionResult>;
   sendPasswordReset: (email: string) => Promise<ActionResult>;
@@ -217,6 +219,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [liveRequirements, setLiveRequirements] = useState<Requirement[]>([]);
   const [liveBids, setLiveBids] = useState<Bid[]>([]);
   const [liveDisposalLogs, setLiveDisposalLogs] = useState<DisposalLog[]>([]);
+  const [publicStats, setPublicStats] = useState<PublicImpactStats>({
+    eWasteRecycledKg: 0,
+    co2PreventedTons: 0,
+    electricityMoneySavedInr: 0,
+    partnerCount: 0,
+    completedUpgrades: 0,
+  });
 
   useEffect(() => {
     if (isDemoMode) {
@@ -224,17 +233,27 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [isDemoMode, sandbox]);
 
-  const loadLivePublicCategories = useCallback(async () => {
+  const loadLivePublicData = useCallback(async () => {
     if (!supabase) {
       setLiveCategories(initialCategories);
       return;
     }
-    const { data, error } = await supabase
-      .from('categories')
-      .select('*')
-      .order('created_at', { ascending: true });
-    if (!error && data) {
-      setLiveCategories(data.map(mapCategory));
+    const [catRes, statsRes] = await Promise.all([
+      supabase.from('categories').select('*').order('created_at', { ascending: true }),
+      supabase.rpc('get_public_impact_stats'),
+    ]);
+    if (!catRes.error && catRes.data) {
+      setLiveCategories(catRes.data.map(mapCategory));
+    }
+    if (!statsRes.error && statsRes.data && typeof statsRes.data === 'object') {
+      const s = statsRes.data as Record<string, unknown>;
+      setPublicStats({
+        eWasteRecycledKg: Number(s.eWasteRecycledKg ?? 0),
+        co2PreventedTons: Number(s.co2PreventedTons ?? 0),
+        electricityMoneySavedInr: Number(s.electricityMoneySavedInr ?? 0),
+        partnerCount: Number(s.partnerCount ?? 0),
+        completedUpgrades: Number(s.completedUpgrades ?? 0),
+      });
     }
   }, []);
 
@@ -246,7 +265,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       setIsLoading(true);
       try {
-        await loadLivePublicCategories();
+        await loadLivePublicData();
 
         if (!userId) {
           setLiveUser(null);
@@ -282,7 +301,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setIsLoading(false);
       }
     },
-    [loadLivePublicCategories]
+    [loadLivePublicData]
   );
 
   useEffect(() => {
@@ -886,6 +905,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         requirements,
         bids,
         disposalLogs,
+        publicStats,
         login,
         signup,
         sendPasswordReset,

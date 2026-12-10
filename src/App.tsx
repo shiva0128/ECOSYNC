@@ -8,13 +8,15 @@ import { OrgDashboard } from './views/OrgDashboard';
 import { VendorDashboard } from './views/VendorDashboard';
 import { RecyclerDashboard } from './views/RecyclerDashboard';
 import { VerifiedBadge } from './components/VerifiedBadge';
+import { EcoSyncLogo } from './components/landing/EcoSyncLogo';
+import type { UserRole } from './types/ecosync';
 import {
-  Compass,
   FlaskConical,
+  Home,
   LayoutDashboard,
-  Leaf,
   LogIn,
   LogOut,
+  Menu,
   Shield,
   X,
 } from 'lucide-react';
@@ -25,21 +27,47 @@ const AppContent: React.FC = () => {
     isDemoMode,
     isLoading,
     logout,
+    enterDemoMode,
     exitDemoMode,
     setDemoRole,
   } = useData();
+
   const [currentView, setCurrentView] = useState<string>('landing');
+  const [authTab, setAuthTab] = useState<'login' | 'signup'>('login');
+  const [authRole, setAuthRole] = useState<Exclude<UserRole, 'Admin' | 'Verifier'>>('Organization');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const handleNavigate = (view: string) => {
+    if (view === 'auth') {
+      setAuthTab('login');
+    }
     setCurrentView(view);
+    setMobileMenuOpen(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSignupWithRole = (role: Exclude<UserRole, 'Admin' | 'Verifier'>) => {
+    setAuthTab('signup');
+    setAuthRole(role);
+    setCurrentView('auth');
+    setMobileMenuOpen(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleLoginSuccess = () => {
     setCurrentView('dashboard');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleEnterDemo = () => {
     setCurrentView('dashboard');
+    setMobileMenuOpen(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleQuickDemoFromNav = () => {
+    enterDemoMode('Organization');
+    handleEnterDemo();
   };
 
   const handleLogout = async () => {
@@ -62,15 +90,35 @@ const AppContent: React.FC = () => {
     }
 
     if (currentView === 'landing') {
-      return <LandingPage onNavigate={handleNavigate} onEnterDemo={handleEnterDemo} />;
+      return (
+        <LandingPage
+          onNavigate={handleNavigate}
+          onEnterDemo={handleEnterDemo}
+          onSignupWithRole={handleSignupWithRole}
+        />
+      );
     }
+
     if (currentView === 'auth') {
-      return <AuthPage onLoginSuccess={handleLoginSuccess} onEnterDemo={handleEnterDemo} />;
+      return (
+        <AuthPage
+          onLoginSuccess={handleLoginSuccess}
+          onEnterDemo={handleEnterDemo}
+          initialTab={authTab}
+          initialRole={authRole}
+        />
+      );
     }
 
     if (currentView === 'dashboard') {
       if (!currentUser) {
-        return <AuthPage onLoginSuccess={handleLoginSuccess} onEnterDemo={handleEnterDemo} />;
+        return (
+          <AuthPage
+            onLoginSuccess={handleLoginSuccess}
+            onEnterDemo={handleEnterDemo}
+            initialTab="login"
+          />
+        );
       }
       switch (currentUser.role) {
         case 'Admin':
@@ -84,15 +132,34 @@ const AppContent: React.FC = () => {
         case 'Recycler':
           return <RecyclerDashboard />;
         default:
-          return <LandingPage onNavigate={handleNavigate} onEnterDemo={handleEnterDemo} />;
+          return (
+            <LandingPage
+              onNavigate={handleNavigate}
+              onEnterDemo={handleEnterDemo}
+              onSignupWithRole={handleSignupWithRole}
+            />
+          );
       }
     }
 
-    return <LandingPage onNavigate={handleNavigate} onEnterDemo={handleEnterDemo} />;
+    return (
+      <LandingPage
+        onNavigate={handleNavigate}
+        onEnterDemo={handleEnterDemo}
+        onSignupWithRole={handleSignupWithRole}
+      />
+    );
   };
 
+  const navLinks = [
+    { label: 'How It Works', href: '#how-it-works' },
+    { label: 'Calculator', href: '#calculator' },
+    { label: 'For Partners', href: '#roles' },
+    { label: 'FAQ', href: '#faq' },
+  ];
+
   return (
-    <div className="min-h-screen bg-transparent text-slate-800 flex flex-col font-sans transition-all duration-300">
+    <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col font-sans">
       {/* Guest Demo Mode Banner (Shown ONLY when user opts into Guest Sandbox) */}
       {isDemoMode && (
         <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs text-amber-900">
@@ -110,7 +177,7 @@ const AppContent: React.FC = () => {
                   exitDemoMode();
                   handleNavigate('auth');
                 }}
-                className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded font-bold transition"
+                className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded font-bold transition"
               >
                 Sign In with Real Account
               </button>
@@ -127,60 +194,74 @@ const AppContent: React.FC = () => {
         </div>
       )}
 
-      {/* Top Header Bar */}
-      <header className="sticky top-0 z-40 bg-white/85 backdrop-blur border-b border-slate-200 px-4 md:px-8 py-3 shadow-sm">
-        <div className="max-w-7xl mx-auto md:grid md:grid-cols-3 flex justify-between items-center gap-4">
-          {/* Navigation Links (Left) */}
-          <nav className="hidden md:flex items-center gap-6 text-sm col-start-1 justify-self-start">
-            <button
-              type="button"
-              onClick={() => handleNavigate('landing')}
-              className={`flex items-center gap-1.5 font-semibold transition ${
-                currentView === 'landing' ? 'text-emerald-600' : 'text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              <Compass size={16} />
-              Explorer
-            </button>
+      {/* Sticky Top Navbar */}
+      <header className="sticky top-0 z-40 bg-white/85 backdrop-blur-md border-b border-slate-200/70 px-4 md:px-8 py-3">
+        <div className="max-w-7xl mx-auto flex justify-between items-center gap-4">
+          {/* Left: New EcoSync Logo */}
+          <button
+            type="button"
+            onClick={() => handleNavigate('landing')}
+            className="cursor-pointer focus:outline-none"
+            aria-label="EcoSync Home"
+          >
+            <EcoSyncLogo variant="light" size={34} />
+          </button>
 
-            {currentUser && (
+          {/* Center Navigation */}
+          {currentView === 'landing' ? (
+            <nav className="hidden md:flex items-center gap-7 text-sm font-semibold text-slate-600">
+              {navLinks.map((link) => (
+                <a
+                  key={link.href}
+                  href={link.href}
+                  className="hover:text-emerald-600 transition"
+                >
+                  {link.label}
+                </a>
+              ))}
+            </nav>
+          ) : (
+            <nav className="hidden md:flex items-center gap-6 text-sm font-semibold">
               <button
                 type="button"
-                onClick={() => handleNavigate('dashboard')}
-                className={`flex items-center gap-1.5 font-semibold transition ${
-                  currentView === 'dashboard' ? 'text-emerald-600' : 'text-slate-500 hover:text-slate-800'
-                }`}
+                onClick={() => handleNavigate('landing')}
+                className="flex items-center gap-1.5 text-slate-600 hover:text-emerald-600 transition"
               >
-                <LayoutDashboard size={16} />
-                My Dashboard
+                <Home size={15} />
+                Home
               </button>
-            )}
-          </nav>
+              {currentUser && (
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('dashboard')}
+                  className={`flex items-center gap-1.5 transition ${
+                    currentView === 'dashboard'
+                      ? 'text-emerald-600'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <LayoutDashboard size={15} />
+                  My Dashboard
+                </button>
+              )}
+            </nav>
+          )}
 
-          {/* Logo Badge (Center) */}
-          <div
-            onClick={() => handleNavigate('landing')}
-            className="flex flex-col items-center justify-center cursor-pointer group select-none col-start-2 justify-self-center py-1"
-          >
-            <div className="relative p-2.5 bg-emerald-50 rounded-full border border-emerald-200 text-emerald-600 group-hover:bg-emerald-100 transition-all duration-300 shadow-sm flex items-center justify-center">
-              <div className="absolute inset-0 rounded-full border border-dashed border-emerald-500/20 group-hover:rotate-45 transition-transform duration-700"></div>
-              <Leaf size={20} className="group-hover:rotate-12 group-hover:scale-110 transition-transform duration-300" />
-            </div>
-            <div className="text-center mt-1 flex flex-col items-center">
-              <span className="text-sm font-black tracking-wider text-slate-900 uppercase leading-none">
-                EcoSync
-              </span>
-              <span className="text-[8px] block text-emerald-600 font-bold uppercase tracking-widest mt-0.5">
-                Circular SaaS
-              </span>
-            </div>
-          </div>
-
-          {/* User Section / Authentication (Right) */}
-          <div className="flex items-center gap-3 text-xs col-start-3 justify-self-end">
+          {/* Right Actions */}
+          <div className="flex items-center gap-2.5 text-xs">
             {currentUser ? (
-              <div className="flex items-center gap-3">
-                <div className="text-right hidden sm:block space-y-0.5">
+              <div className="flex items-center gap-2.5">
+                {currentView === 'landing' && (
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate('dashboard')}
+                    className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold transition shadow-2xs"
+                  >
+                    <LayoutDashboard size={14} />
+                    Dashboard
+                  </button>
+                )}
+                <div className="text-right hidden lg:block space-y-0.5">
                   <div className="flex items-center justify-end gap-1.5">
                     <span className="text-slate-800 font-bold">{currentUser.name}</span>
                     <VerifiedBadge isVerified={currentUser.isVerified} compact />
@@ -193,29 +274,116 @@ const AppContent: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-900 rounded border border-slate-200 transition flex items-center gap-1.5 font-bold"
+                  className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-900 rounded-lg border border-slate-200 transition inline-flex items-center gap-1.5 font-bold"
                   title="Sign Out"
                 >
                   <LogOut size={14} />
-                  Sign Out
+                  <span className="hidden sm:inline">Sign Out</span>
                 </button>
               </div>
             ) : (
-              <button
-                type="button"
-                onClick={() => handleNavigate('auth')}
-                className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg shadow-md transition flex items-center gap-1.5 text-sm"
-              >
-                <LogIn size={15} />
-                Sign In
-              </button>
+              <div className="hidden sm:flex items-center gap-2">
+                {!isDemoMode && (
+                  <button
+                    type="button"
+                    onClick={handleQuickDemoFromNav}
+                    className="px-3.5 py-2 text-slate-700 hover:text-slate-900 hover:bg-slate-100 font-bold rounded-lg transition text-xs"
+                  >
+                    Try Demo
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('auth')}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg shadow-sm transition inline-flex items-center gap-1.5 text-xs sm:text-sm"
+                >
+                  <LogIn size={14} />
+                  Sign In
+                </button>
+              </div>
             )}
+
+            {/* Mobile Hamburger Drawer Toggle */}
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((o) => !o)}
+              className="md:hidden p-2 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100"
+              aria-label="Toggle navigation menu"
+            >
+              {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
+            </button>
           </div>
         </div>
+
+        {/* Mobile Drawer */}
+        {mobileMenuOpen && (
+          <div className="md:hidden pt-3 pb-2 mt-3 border-t border-slate-200 space-y-2 text-sm">
+            {currentView === 'landing' ? (
+              <div className="flex flex-col space-y-1.5">
+                {navLinks.map((link) => (
+                  <a
+                    key={link.href}
+                    href={link.href}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="px-2 py-1.5 font-semibold text-slate-700 hover:text-emerald-600 rounded"
+                  >
+                    {link.label}
+                  </a>
+                ))}
+              </div>
+            ) : (
+              <div className="flex flex-col space-y-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('landing')}
+                  className="px-2 py-1.5 text-left font-semibold text-slate-700 hover:text-emerald-600"
+                >
+                  Home
+                </button>
+                {currentUser && (
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate('dashboard')}
+                    className="px-2 py-1.5 text-left font-semibold text-emerald-700"
+                  >
+                    My Dashboard
+                  </button>
+                )}
+              </div>
+            )}
+
+            {!currentUser && (
+              <div className="flex gap-2 pt-2 border-t border-slate-100">
+                {!isDemoMode && (
+                  <button
+                    type="button"
+                    onClick={handleQuickDemoFromNav}
+                    className="w-1/2 py-2 bg-slate-100 text-slate-800 font-bold rounded-lg text-xs"
+                  >
+                    Try Demo
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('auth')}
+                  className="w-full py-2 bg-emerald-600 text-white font-bold rounded-lg text-xs"
+                >
+                  Sign In / Get Started
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </header>
 
       {/* Main Content Area */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 md:px-8 py-8">{renderActiveView()}</main>
+      {currentView === 'landing' ? (
+        <main className="flex-1 w-full">{renderActiveView()}</main>
+      ) : (
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 md:px-8 py-8">
+          {renderActiveView()}
+        </main>
+      )}
 
       {/* Sandbox Controller (Shown ONLY in Guest Demo Mode) */}
       {isDemoMode && (
@@ -224,7 +392,7 @@ const AppContent: React.FC = () => {
             <div className="flex items-center gap-2">
               <span className="inline-block w-2.5 h-2.5 bg-amber-500 rounded-full animate-pulse"></span>
               <span className="font-bold text-slate-800 uppercase tracking-wider text-[10px] flex items-center gap-1.5">
-                <Shield size={14} className="text-emerald-600" />
+                <Shield size={14} className="text-violet-600" />
                 Guest Demo Role Switcher
               </span>
             </div>
@@ -247,7 +415,7 @@ const AppContent: React.FC = () => {
                   setDemoRole('Admin');
                   handleNavigate('dashboard');
                 }}
-                className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded transition font-semibold"
+                className="px-2.5 py-1 bg-violet-100 hover:bg-violet-200 text-violet-800 border border-violet-200 rounded transition font-semibold"
               >
                 Admin (Governor)
               </button>
@@ -257,7 +425,7 @@ const AppContent: React.FC = () => {
                   setDemoRole('Verifier');
                   handleNavigate('dashboard');
                 }}
-                className="px-2.5 py-1 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 rounded transition font-semibold"
+                className="px-2.5 py-1 bg-violet-50 hover:bg-violet-100 text-violet-700 border border-violet-200 rounded transition font-semibold"
               >
                 Verifier (Employee)
               </button>
@@ -267,7 +435,7 @@ const AppContent: React.FC = () => {
                   setDemoRole('Organization');
                   handleNavigate('dashboard');
                 }}
-                className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded transition font-semibold"
+                className="px-2.5 py-1 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 border border-emerald-200 rounded transition font-semibold"
               >
                 Tata Corp (Org)
               </button>
@@ -277,7 +445,7 @@ const AppContent: React.FC = () => {
                   setDemoRole('Vendor');
                   handleNavigate('dashboard');
                 }}
-                className="px-2.5 py-1 bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 rounded transition font-semibold"
+                className="px-2.5 py-1 bg-blue-100 hover:bg-blue-200 text-blue-800 border border-blue-200 rounded transition font-semibold"
               >
                 GreenVolt (Vendor)
               </button>
@@ -287,7 +455,7 @@ const AppContent: React.FC = () => {
                   setDemoRole('Recycler');
                   handleNavigate('dashboard');
                 }}
-                className="px-2.5 py-1 bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 rounded transition font-semibold"
+                className="px-2.5 py-1 bg-amber-100 hover:bg-amber-200 text-amber-800 border border-amber-200 rounded transition font-semibold"
               >
                 CleanCycle (Recycler)
               </button>
@@ -296,12 +464,14 @@ const AppContent: React.FC = () => {
         </div>
       )}
 
-      {/* Footer */}
-      <footer className="bg-white/90 border-t border-slate-200 py-6 text-center text-slate-500 text-xs">
-        <p className="max-w-md mx-auto text-slate-500">
-          EcoSync B2B Decarbonization &amp; Circular Infrastructure Platform.
-        </p>
-      </footer>
+      {/* Non-landing Footer */}
+      {currentView !== 'landing' && (
+        <footer className="bg-white border-t border-slate-200 py-5 text-center text-slate-500 text-xs">
+          <p className="max-w-md mx-auto">
+            EcoSync — Clean hardware upgrades &amp; verified e-waste recycling in one loop.
+          </p>
+        </footer>
+      )}
     </div>
   );
 };

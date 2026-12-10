@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useData } from '../context/DataContext';
 import type { UserRole } from '../types/ecosync';
 import {
@@ -14,11 +14,18 @@ import {
 interface AuthPageProps {
   onLoginSuccess: () => void;
   onEnterDemo: () => void;
+  initialTab?: 'login' | 'signup';
+  initialRole?: Exclude<UserRole, 'Admin' | 'Verifier'>;
 }
 
-export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onEnterDemo }) => {
+export const AuthPage: React.FC<AuthPageProps> = ({
+  onLoginSuccess,
+  onEnterDemo,
+  initialTab = 'login',
+  initialRole = 'Organization',
+}) => {
   const { login, signup, sendPasswordReset, isSupabaseConfigured, enterDemoMode } = useData();
-  const [activeTab, setActiveTab] = useState<'login' | 'signup' | 'reset'>('login');
+  const [activeTab, setActiveTab] = useState<'login' | 'signup' | 'reset'>(initialTab);
 
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
@@ -26,7 +33,15 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onEnterDemo 
   const [signupName, setSignupName] = useState('');
   const [signupEmail, setSignupEmail] = useState('');
   const [signupPassword, setSignupPassword] = useState('');
-  const [signupRole, setSignupRole] = useState<Exclude<UserRole, 'Admin' | 'Verifier'>>('Organization');
+  const [signupRole, setSignupRole] = useState<Exclude<UserRole, 'Admin' | 'Verifier'>>(initialRole);
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
+  useEffect(() => {
+    setSignupRole(initialRole);
+  }, [initialRole]);
 
   const [resetEmail, setResetEmail] = useState('');
   const [authError, setAuthError] = useState('');
