@@ -76,7 +76,12 @@ export const HowItWorksStoryboard: React.FC = () => {
       borderAccent: 'border-t-amber-500',
       icon: <Truck size={18} className="text-amber-700" />,
       title: 'Accept & Trigger Pickup',
-      copy: 'Buyer accepts the best bid and selects a Recycling Partner right away—automatically creating a verified disposal job.',
+      copy: (
+        <>
+          Buyer accepts the best bid and selects a Recycling Partner right away,{' '}
+          <strong className="text-slate-800">automatically creating a verified disposal job.</strong>
+        </>
+      ),
       example: preset.steps[2],
     },
     {
@@ -155,16 +160,16 @@ export const HowItWorksStoryboard: React.FC = () => {
                   <p className="text-xs text-slate-600 leading-relaxed">{card.copy}</p>
 
                   {card.showKanban && (
-                    <div className="flex flex-wrap items-center gap-1 pt-1 text-[10px] font-bold">
-                      <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800">
+                    <div className="flex items-center justify-between gap-1 pt-1 text-[9.5px] xl:text-[10px] font-bold whitespace-nowrap">
+                      <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 whitespace-nowrap">
                         Dismantling
                       </span>
-                      <span className="text-slate-400">→</span>
-                      <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800">
+                      <span className="text-slate-400 shrink-0">→</span>
+                      <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 whitespace-nowrap">
                         In Transit
                       </span>
-                      <span className="text-slate-400">→</span>
-                      <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                      <span className="text-slate-400 shrink-0">→</span>
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 whitespace-nowrap">
                         Recycled ✓
                       </span>
                     </div>
@@ -198,10 +203,10 @@ export const HowItWorksStoryboard: React.FC = () => {
               Backed by Admin &amp; Verifiers
             </span>
             <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
-              Open signup for everyone — zero bottlenecks. Admin maintains accurate engineering
-              data, while Verifiers review partner credentials and award{' '}
-              <strong className="text-slate-900">Verified Partner</strong> badges so trustworthy
-              businesses stand out.
+              <strong className="text-violet-950">Open signup for everyone, with zero bottlenecks.</strong>{' '}
+              Admin maintains accurate engineering data, while Verifiers review partner credentials
+              and award <strong className="text-slate-900">Verified Partner</strong> badges so
+              trustworthy businesses stand out.
             </p>
           </div>
         </div>

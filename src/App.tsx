@@ -167,7 +167,8 @@ const AppContent: React.FC = () => {
             <div className="flex items-center gap-2 font-semibold">
               <FlaskConical size={14} className="text-amber-600 shrink-0" />
               <span>
-                Interactive Guest Demo Mode — Exploring with sample data in your browser.
+                <strong className="font-bold">Interactive Guest Demo Mode:</strong> Exploring with
+                sample data in your browser.
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -468,7 +469,7 @@ const AppContent: React.FC = () => {
       {currentView !== 'landing' && (
         <footer className="bg-white border-t border-slate-200 py-5 text-center text-slate-500 text-xs">
           <p className="max-w-md mx-auto">
-            EcoSync — Clean hardware upgrades &amp; verified e-waste recycling in one loop.
+            EcoSync: Clean hardware upgrades &amp; verified e-waste recycling in one loop.
           </p>
         </footer>
       )}

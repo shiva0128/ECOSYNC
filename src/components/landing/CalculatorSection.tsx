@@ -363,8 +363,11 @@ export const CalculatorSection: React.FC<CalculatorSectionProps> = ({ onNavigate
                   <div className="w-8 h-8 rounded-full bg-emerald-100 border border-emerald-300 text-emerald-700 flex items-center justify-center font-bold text-sm mb-3">
                     01
                   </div>
-                  <h4 className="font-bold text-emerald-800 text-sm">
-                    Day 0 — Deployment &amp; Old Hardware Pickup
+                  <h4 className="font-bold text-emerald-800 text-sm flex flex-wrap items-center gap-1.5">
+                    <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-mono font-bold uppercase">
+                      Day 0
+                    </span>
+                    <span>Deployment &amp; Old Hardware Pickup</span>
                   </h4>
                   <p className="text-slate-600 text-xs mt-1 leading-relaxed">
                     Install efficient hardware ({formatCurrency(savings.capex)}) and route old

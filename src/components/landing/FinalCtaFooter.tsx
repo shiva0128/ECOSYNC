@@ -18,7 +18,8 @@ export const FinalCtaFooter: React.FC<FinalCtaFooterProps> = ({
       <section className="ecosync-mesh-bg py-16 md:py-20 px-4">
         <div className="max-w-4xl mx-auto bg-white/90 backdrop-blur-md border border-white/80 rounded-3xl p-8 md:p-12 text-center shadow-lg space-y-6">
           <h2 className="text-2xl sm:text-4xl font-black text-slate-900 leading-tight">
-            Ready to turn old equipment into savings—and zero e-waste?
+            Ready to turn old equipment into savings{' '}
+            <span className="text-emerald-600">with zero e-waste?</span>
           </h2>
           <div className="flex flex-col sm:flex-row justify-center items-center gap-3 pt-1">
             <button

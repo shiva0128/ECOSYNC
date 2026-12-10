@@ -20,7 +20,7 @@ const FAQS = [
   },
   {
     q: 'Can I test the platform before creating an account?',
-    a: 'Yes. Click Explore Interactive Demo anywhere on this page to test-drive all 5 roles—Organization, Vendor, Recycler, Verifier, and Admin—with sample data inside a safe browser sandbox.',
+    a: 'Yes. Click Explore Interactive Demo anywhere on this page to test-drive all 5 roles (Organization, Vendor, Recycler, Verifier, and Admin) with sample data inside a safe browser sandbox.',
   },
 ];
 

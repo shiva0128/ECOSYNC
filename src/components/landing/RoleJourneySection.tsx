@@ -84,8 +84,9 @@ export const RoleJourneySection: React.FC<RoleJourneySectionProps> = ({
             Built for Every Side of the Clean Upgrade
           </h2>
           <p className="text-slate-600 text-sm sm:text-base">
-            Sign up and start immediately—no waiting for approval. Pick your role to see what
-            happens next.
+            Sign up and start immediately, with{' '}
+            <strong className="text-emerald-700">zero waiting for approval.</strong> Pick your role
+            to see what happens next.
           </p>
         </div>
 

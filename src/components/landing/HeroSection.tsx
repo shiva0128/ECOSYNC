@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowRight, Award, Calculator, Sparkles, Store, Zap } from 'lucide-react';
+import { ArrowDown, ArrowRight, Award, Calculator, Sparkles, Store, Zap } from 'lucide-react';
 
 interface HeroSectionProps {
   onLaunchDemo: () => void;
@@ -16,7 +16,12 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onLaunchDemo }) => {
 
           <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black tracking-tight text-slate-900 leading-[1.12]">
             Upgrade to clean energy hardware.{' '}
-            <span className="text-emerald-600 block sm:inline">Recycle the old—in one loop.</span>
+            <span className="text-emerald-600 block sm:inline">
+              Recycle the old,{' '}
+              <span className="underline decoration-lime-400 decoration-4 underline-offset-4">
+                all in one loop.
+              </span>
+            </span>
           </h1>
 
           <p className="text-slate-600 text-base sm:text-lg max-w-2xl mx-auto leading-relaxed">
@@ -49,42 +54,48 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onLaunchDemo }) => {
         </div>
 
         {/* Bottom 3-Step Loop Strip */}
-        <div className="pt-6 border-t border-slate-200/80 grid grid-cols-1 md:grid-cols-5 items-center gap-3 text-left">
-          <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-emerald-100 text-emerald-700 shrink-0">
+        <div className="pt-6 border-t border-slate-200/80 flex flex-col md:flex-row items-stretch md:items-center gap-3 text-left">
+          <div className="flex-1 p-4 rounded-2xl bg-slate-50 border border-slate-200/90 hover:border-emerald-200 transition flex items-center gap-3.5 shadow-2xs">
+            <div className="p-2.5 rounded-xl bg-emerald-100 text-emerald-700 shrink-0">
               <Zap size={18} />
             </div>
-            <div>
-              <p className="text-xs font-extrabold text-slate-900">See Future Savings</p>
-              <p className="text-[11px] text-slate-500">Power, ₹ &amp; CO₂</p>
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-extrabold text-slate-900">See Future Savings</p>
+              <p className="text-[11px] sm:text-xs text-slate-500">Power, ₹ &amp; CO₂</p>
             </div>
           </div>
 
-          <div className="hidden md:flex justify-center text-slate-400">
-            <ArrowRight size={18} />
+          <div className="shrink-0 flex items-center justify-center">
+            <span className="w-8 h-8 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center shadow-2xs">
+              <ArrowRight size={15} className="hidden md:block" />
+              <ArrowDown size={15} className="md:hidden" />
+            </span>
           </div>
 
-          <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-blue-100 text-blue-700 shrink-0">
+          <div className="flex-1 p-4 rounded-2xl bg-slate-50 border border-slate-200/90 hover:border-blue-200 transition flex items-center gap-3.5 shadow-2xs">
+            <div className="p-2.5 rounded-xl bg-blue-100 text-blue-700 shrink-0">
               <Store size={18} />
             </div>
-            <div>
-              <p className="text-xs font-extrabold text-slate-900">Compare Green Quotes</p>
-              <p className="text-[11px] text-slate-500">Transparent B2B bids</p>
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-extrabold text-slate-900">Compare Green Quotes</p>
+              <p className="text-[11px] sm:text-xs text-slate-500">Transparent B2B bids</p>
             </div>
           </div>
 
-          <div className="hidden md:flex justify-center text-slate-400">
-            <ArrowRight size={18} />
+          <div className="shrink-0 flex items-center justify-center">
+            <span className="w-8 h-8 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center shadow-2xs">
+              <ArrowRight size={15} className="hidden md:block" />
+              <ArrowDown size={15} className="md:hidden" />
+            </span>
           </div>
 
-          <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-amber-100 text-amber-700 shrink-0">
+          <div className="flex-1 p-4 rounded-2xl bg-slate-50 border border-slate-200/90 hover:border-amber-200 transition flex items-center gap-3.5 shadow-2xs">
+            <div className="p-2.5 rounded-xl bg-amber-100 text-amber-700 shrink-0">
               <Award size={18} />
             </div>
-            <div>
-              <p className="text-xs font-extrabold text-slate-900">Recycle With Proof</p>
-              <p className="text-[11px] text-slate-500">Live tracking + ESG certificate</p>
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-extrabold text-slate-900">Recycle With Proof</p>
+              <p className="text-[11px] sm:text-xs text-slate-500">Live tracking + ESG certificate</p>
             </div>
           </div>
         </div>
