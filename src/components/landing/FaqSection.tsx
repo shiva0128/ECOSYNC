@@ -19,6 +19,10 @@ const FAQS = [
     a: 'Once a Recycler completes the 3 stages (Dismantling → In Transit → Recycled), they issue a digital certificate recording exact recovered weights of metals, plastics, and safely handled hazardous materials (such as mercury vapor from fluorescent tubes).',
   },
   {
+    q: 'Why compare an equipment upgrade to a Fixed Deposit?',
+    a: 'Many businesses treat replacing working lights, fans, or ACs as a dead expense. In reality, cutting wasted electricity every month earns real cash savings. Comparing your upgrade against a 7% compounded Bank FD lets you see whether saving energy earns a better return than keeping that money parked in the bank.',
+  },
+  {
     q: 'Can I test the platform before creating an account?',
     a: 'Yes. Click Explore Interactive Demo anywhere on this page to test-drive all 5 roles (Organization, Vendor, Recycler, Verifier, and Admin) with sample data inside a safe browser sandbox.',
   },

@@ -1,6 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useData } from '../../context/DataContext';
-import { calculateSavings, getDefaultInputs } from '../../utils/savingsCalculator';
+import {
+  calculateSavings,
+  compareUpgradeToFd,
+  getDefaultInputs,
+} from '../../utils/savingsCalculator';
 import { DynamicCalculatorInputs } from '../DynamicCalculatorInputs';
 import type { CalculatorInputs } from '../../types/ecosync';
 import {
@@ -17,10 +21,13 @@ import {
 } from 'recharts';
 import {
   ArrowRight,
+  Building2,
   ChevronDown,
   ChevronUp,
   Clock,
+  Globe,
   HelpCircle,
+  Landmark,
   Leaf,
   Trash2,
   TrendingUp,
@@ -45,6 +52,7 @@ export const CalculatorSection: React.FC<CalculatorSectionProps> = ({ onNavigate
     selectedCategory ? Math.min(25, Math.max(5, selectedCategory.lifespanYears)) : 10
   );
   const [showFormula, setShowFormula] = useState(false);
+  const [scaleMultiplier, setScaleMultiplier] = useState<1 | 1000>(1);
 
   useEffect(() => {
     if (!selectedCategory) return;
@@ -56,12 +64,65 @@ export const CalculatorSection: React.FC<CalculatorSectionProps> = ({ onNavigate
     ? calculateSavings(selectedCategory, inputs, horizonYears)
     : null;
 
+  const fdComparison = savings
+    ? compareUpgradeToFd(
+        savings.capex,
+        savings.annualSavings,
+        savings.horizonYears,
+        savings.horizonSavings
+      )
+    : null;
+
   const formatCurrency = (val: number) =>
     new Intl.NumberFormat('en-IN', {
       style: 'currency',
       currency: 'INR',
       maximumFractionDigits: 0,
     }).format(val);
+
+  const formatCompactInr = (val: number) => {
+    const abs = Math.abs(val);
+    const sign = val < 0 ? '-' : '';
+    if (abs >= 10_000_000) return `${sign}₹${(abs / 10_000_000).toFixed(2)} Cr`;
+    if (abs >= 100_000) return `${sign}₹${(abs / 100_000).toFixed(2)}L`;
+    return formatCurrency(val);
+  };
+
+  // Compute physical energy/fuel unit saved per year honestly from the active archetype
+  const getAnnualResourceSaved = () => {
+    if (!savings || !selectedCategory) return { value: 0, unit: 'kWh', label: 'Electricity Saved / Yr' };
+    if (selectedCategory.archetype === 'fuel_switch') {
+      const fuelUnit = selectedCategory.specs.fuelUnit || 'L';
+      return {
+        value: Math.max(0, savings.legacyAnnualEnergyKWh),
+        unit: fuelUnit,
+        label: `Fuel Displaced / Yr`,
+      };
+    }
+    if (selectedCategory.archetype === 'custom_annual') {
+      const unit = selectedCategory.specs.customUnitLabel || 'units';
+      return {
+        value: Math.max(0, savings.legacyAnnualEnergyKWh - savings.upgradeAnnualEnergyKWh),
+        unit,
+        label: `Resource Saved / Yr`,
+      };
+    }
+    return {
+      value: Math.max(0, savings.legacyAnnualEnergyKWh - savings.upgradeAnnualEnergyKWh),
+      unit: 'kWh',
+      label:
+        selectedCategory.archetype === 'energy_generation'
+          ? 'Clean Grid Offset / Yr'
+          : 'Grid Electricity Saved / Yr',
+    };
+  };
+
+  const resourceSaved = getAnnualResourceSaved();
+
+  // Compute FD vs Upgrade horizontal bar widths cleanly
+  const fdMaxBar = fdComparison && savings
+    ? Math.max(1, fdComparison.fdHorizonGain, savings.horizonSavings)
+    : 1;
 
   return (
     <section
@@ -78,8 +139,8 @@ export const CalculatorSection: React.FC<CalculatorSectionProps> = ({ onNavigate
             See Your Future Savings Before You Spend a Rupee
           </h2>
           <p className="text-slate-600 text-sm sm:text-base">
-            Adjust the sliders for your facility to estimate annual electricity savings, payback
-            period, carbon prevented, and e-waste weight.
+            Adjust the sliders for your facility to estimate annual electricity savings, how returns
+            stack up against a Bank FD, carbon prevented, and e-waste weight.
           </p>
         </div>
 
@@ -112,7 +173,7 @@ export const CalculatorSection: React.FC<CalculatorSectionProps> = ({ onNavigate
             </div>
 
             {/* Outcomes Column */}
-            {savings && selectedCategory && (
+            {savings && selectedCategory && fdComparison && (
               <div className="w-full lg:w-1/2 flex flex-col justify-between space-y-5">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="p-5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col justify-between">
@@ -229,6 +290,99 @@ export const CalculatorSection: React.FC<CalculatorSectionProps> = ({ onNavigate
                   )}
                 </div>
 
+                {/* Flipping "Dead Investment": Live Upgrade vs. 7% Bank FD Comparison */}
+                <div className="p-4 sm:p-5 rounded-xl bg-slate-900 text-white space-y-3.5 shadow-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold uppercase tracking-wider text-slate-200 flex items-center gap-1.5">
+                      <Landmark size={15} className="text-lime-300" />
+                      Smart Investment Check: Upgrade vs. 7% Bank FD
+                    </span>
+                    {savings.capex === 0 ? (
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-700 text-slate-200">
+                        Zero CapEx
+                      </span>
+                    ) : fdComparison.beatsFd ? (
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500 text-slate-950">
+                        {fdComparison.multiplier && fdComparison.multiplier >= 1.1
+                          ? `Beats 7% FD by ${fdComparison.multiplier}×`
+                          : 'Beats a 7% Bank FD'}
+                      </span>
+                    ) : (
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-400/30">
+                        FD returns higher for these inputs
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="space-y-2.5 text-xs">
+                    {/* Bar 1: 7% Bank FD */}
+                    <div className="space-y-1">
+                      <div className="flex justify-between items-center text-slate-300">
+                        <span>
+                          If {formatCompactInr(savings.capex)} stays in a {fdComparison.fdRatePct}%
+                          FD ({savings.horizonYears}Y gain)
+                        </span>
+                        <span className="font-mono font-bold text-slate-200">
+                          {formatCompactInr(fdComparison.fdHorizonGain)} ({fdComparison.fdRatePct}
+                          %/yr)
+                        </span>
+                      </div>
+                      <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+                        <div
+                          className="h-full bg-slate-400 rounded-full transition-all duration-300"
+                          style={{
+                            width: `${Math.max(
+                              4,
+                              Math.round((Math.max(0, fdComparison.fdHorizonGain) / fdMaxBar) * 100)
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Bar 2: EcoSync Upgrade */}
+                    <div className="space-y-1">
+                      <div className="flex justify-between items-center text-white">
+                        <span className="font-semibold">
+                          This EcoSync Upgrade ({savings.horizonYears}Y net savings)
+                        </span>
+                        <span
+                          className={`font-mono font-bold ${
+                            savings.horizonSavings >= 0 ? 'text-lime-300' : 'text-rose-300'
+                          }`}
+                        >
+                          {formatCompactInr(savings.horizonSavings)}
+                          {fdComparison.upgradeAnnualRoiPct !== null
+                            ? ` (${fdComparison.upgradeAnnualRoiPct}%/yr)`
+                            : ''}
+                        </span>
+                      </div>
+                      <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${
+                            savings.horizonSavings >= 0 ? 'bg-emerald-400' : 'bg-rose-400'
+                          }`}
+                          style={{
+                            width: `${
+                              savings.horizonSavings > 0
+                                ? Math.max(
+                                    4,
+                                    Math.round((savings.horizonSavings / fdMaxBar) * 100)
+                                  )
+                                : 4
+                            }%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <p className="text-[10px] text-slate-400 leading-relaxed border-t border-slate-800 pt-2">
+                    Not a dead expense: benchmark assumes a 7.0% p.a. compounded Bank FD (pre-tax)
+                    vs. your live calculator inputs net of upfront CapEx and lifecycle maintenance.
+                  </p>
+                </div>
+
                 <div>
                   <button
                     type="button"
@@ -245,6 +399,102 @@ export const CalculatorSection: React.FC<CalculatorSectionProps> = ({ onNavigate
             )}
           </div>
         </div>
+
+        {/* National Scale Preview Strip (Idea 1: Small Change at National Scale) */}
+        {savings && selectedCategory && (
+          <div className="bg-white border border-emerald-200 rounded-2xl p-5 md:p-6 shadow-sm space-y-4">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div className="p-2.5 rounded-xl bg-emerald-100 text-emerald-700 shrink-0">
+                  <Globe size={20} />
+                </div>
+                <div>
+                  <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
+                    Why This Matters for India’s Energy Demand
+                  </h3>
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    See how your exact upgrade looks for one facility vs. if 1,000 similar Indian
+                    businesses made the same switch.
+                  </p>
+                </div>
+              </div>
+
+              <div className="inline-flex bg-slate-100 border border-slate-200 rounded-xl p-1 text-xs font-bold self-start md:self-auto shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setScaleMultiplier(1)}
+                  className={`px-3 py-1.5 rounded-lg transition inline-flex items-center gap-1.5 ${
+                    scaleMultiplier === 1
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Building2 size={13} />
+                  Your Facility (1×)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setScaleMultiplier(1000)}
+                  className={`px-3 py-1.5 rounded-lg transition inline-flex items-center gap-1.5 ${
+                    scaleMultiplier === 1000
+                      ? 'bg-emerald-600 text-white shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Globe size={13} />
+                  1,000 Facilities (Scale)
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  {resourceSaved.label}
+                </span>
+                <p className="text-base sm:text-lg font-extrabold text-slate-900 font-mono mt-1">
+                  {(resourceSaved.value * scaleMultiplier).toLocaleString('en-IN')}{' '}
+                  {resourceSaved.unit}
+                </p>
+              </div>
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Annual Bill Savings
+                </span>
+                <p className="text-base sm:text-lg font-extrabold text-emerald-700 font-mono mt-1">
+                  {formatCompactInr(savings.annualSavings * scaleMultiplier)}
+                </p>
+              </div>
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  CO₂ Prevented / Yr
+                </span>
+                <p className="text-base sm:text-lg font-extrabold text-teal-700 font-mono mt-1">
+                  {(savings.co2OffsetTons * scaleMultiplier).toLocaleString('en-IN', {
+                    maximumFractionDigits: 1,
+                  })}{' '}
+                  Tons
+                </p>
+              </div>
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  E-Waste Routed Safely
+                </span>
+                <p className="text-base sm:text-lg font-extrabold text-amber-700 font-mono mt-1">
+                  {(savings.eWasteWeightKg * scaleMultiplier).toLocaleString('en-IN')} kg
+                </p>
+              </div>
+            </div>
+
+            {scaleMultiplier === 1000 && (
+              <p className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+                <strong>Illustrative scale projection (1,000×):</strong> Computed directly from
+                your current calculator inputs above to show how small, everyday upgrades compound
+                into lower national grid demand and energy import dependence.
+              </p>
+            )}
+          </div>
+        )}
 
         {/* Recharts Visualizations */}
         {savings && (

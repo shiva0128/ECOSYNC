@@ -105,8 +105,8 @@ export const HowItWorksStoryboard: React.FC = () => {
             One Smooth Relay: From Idea to Recycled
           </h2>
           <p className="text-slate-600 text-sm sm:text-base">
-            Here is how Buyers, Clean-Tech Vendors, Recyclers, and Trust Verifiers work together
-            automatically.
+            Watch how one small, everyday hardware swap sets off a chain reaction across Buyers,
+            Clean-Tech Vendors, Recyclers, and Trust Verifiers.
           </p>
         </div>
 

@@ -362,3 +362,61 @@ export function calculateSavings(
     formulaSummary,
   };
 }
+
+export interface FdComparison {
+  fdRatePct: number;
+  fdAnnualInterest: number;
+  fdHorizonGain: number;
+  upgradeAnnualRoiPct: number | null;
+  beatsFd: boolean;
+  multiplier: number | null;
+}
+
+/**
+ * Compares the upfront purchase cost (CapEx) invested in a compounded Bank FD
+ * against the live EcoSync upgrade's operational savings over the selected horizon.
+ */
+export function compareUpgradeToFd(
+  capex: number,
+  annualSavings: number,
+  horizonYears: number,
+  horizonSavings: number,
+  fdRate = 0.07
+): FdComparison {
+  const safeCapex = Math.max(0, Number.isFinite(capex) ? capex : 0);
+  const safeAnnual = Number.isFinite(annualSavings) ? annualSavings : 0;
+  const safeHorizon = Math.max(1, Math.round(Number.isFinite(horizonYears) ? horizonYears : 5));
+  const safeHorizonSavings = Number.isFinite(horizonSavings) ? horizonSavings : 0;
+  const safeRate = Math.max(0, Number.isFinite(fdRate) ? fdRate : 0.07);
+
+  const fdAnnualInterest = Math.round(safeCapex * safeRate);
+  const fdHorizonGain = Math.round(safeCapex * (Math.pow(1 + safeRate, safeHorizon) - 1));
+  const fdRatePct = Number((safeRate * 100).toFixed(1));
+
+  if (safeCapex === 0) {
+    return {
+      fdRatePct,
+      fdAnnualInterest: 0,
+      fdHorizonGain: 0,
+      upgradeAnnualRoiPct: null,
+      beatsFd: safeHorizonSavings > 0,
+      multiplier: null,
+    };
+  }
+
+  const upgradeAnnualRoiPct = Number(((safeAnnual / safeCapex) * 100).toFixed(1));
+  const beatsFd = safeHorizonSavings > fdHorizonGain;
+  const multiplier =
+    fdHorizonGain > 0 && safeHorizonSavings > 0
+      ? Number((safeHorizonSavings / fdHorizonGain).toFixed(1))
+      : null;
+
+  return {
+    fdRatePct,
+    fdAnnualInterest,
+    fdHorizonGain,
+    upgradeAnnualRoiPct,
+    beatsFd,
+    multiplier,
+  };
+}

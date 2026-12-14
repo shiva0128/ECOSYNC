@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateSavings, getDefaultInputs } from '../src/utils/savingsCalculator.ts';
+import { calculateSavings, compareUpgradeToFd, getDefaultInputs } from '../src/utils/savingsCalculator.ts';
 import type { Category } from '../src/types/ecosync.ts';
 
 const ledCat: Category = {
@@ -164,4 +164,20 @@ test('guards against negative/zero/NaN inputs and negative savings payback', () 
   assert.ok(res.annualSavings < 0);
   assert.equal(res.breakevenYears, null);
   assert.equal(res.eWasteWeightKg, 0.3);
+});
+
+test('compareUpgradeToFd accurately evaluates upgrade ROI against a 7% compounded FD', () => {
+  const res = calculateSavings(ledCat, getDefaultInputs(ledCat), 5);
+  const fd = compareUpgradeToFd(res.capex, res.annualSavings, res.horizonYears, res.horizonSavings);
+  assert.equal(fd.fdRatePct, 7);
+  assert.equal(fd.beatsFd, true);
+  assert.ok(fd.upgradeAnnualRoiPct !== null && fd.upgradeAnnualRoiPct > 100);
+  assert.ok(fd.multiplier !== null && fd.multiplier > 1);
+
+  const losingFd = compareUpgradeToFd(100000, 2000, 5, 10000);
+  assert.equal(losingFd.beatsFd, false);
+
+  const zeroCapex = compareUpgradeToFd(0, 5000, 5, 25000);
+  assert.equal(zeroCapex.upgradeAnnualRoiPct, null);
+  assert.equal(zeroCapex.beatsFd, true);
 });
