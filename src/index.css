@@ -30,6 +30,33 @@
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
+/* Print-ready PDF Report Mode (Option A1) */
+#ecosync-print-root {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  body.ecosync-printing {
+    background: #ffffff !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body.ecosync-printing > #root {
+    display: none !important;
+  }
+
+  body.ecosync-printing > #ecosync-print-root {
+    display: block !important;
+    width: 100% !important;
+  }
+}
+
 /* Scrollbar styling */
 ::-webkit-scrollbar {
   width: 6px;

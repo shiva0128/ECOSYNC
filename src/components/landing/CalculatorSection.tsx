@@ -21,25 +21,31 @@ import {
 } from 'recharts';
 import {
   ArrowRight,
+  BookmarkPlus,
   Building2,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
+  Download,
   Globe,
   HelpCircle,
   Landmark,
   Leaf,
   Trash2,
   TrendingUp,
+  X,
   Zap,
 } from 'lucide-react';
+import { AnalysisReportModal } from '../AnalysisReportModal';
+import { savePendingAnalysis } from '../../utils/pendingAnalysis';
 
 interface CalculatorSectionProps {
   onNavigate: (view: string) => void;
 }
 
 export const CalculatorSection: React.FC<CalculatorSectionProps> = ({ onNavigate }) => {
-  const { activeCategories, currentUser } = useData();
+  const { activeCategories, currentUser, saveAnalysis } = useData();
 
   const [selectedCatId, setSelectedCatId] = useState<string>(activeCategories[0]?.id || '');
   const selectedCategory =
@@ -53,12 +59,72 @@ export const CalculatorSection: React.FC<CalculatorSectionProps> = ({ onNavigate
   );
   const [showFormula, setShowFormula] = useState(false);
   const [scaleMultiplier, setScaleMultiplier] = useState<1 | 1000>(1);
+  const [showReportModal, setShowReportModal] = useState(false);
+  const [showSavePrompt, setShowSavePrompt] = useState(false);
+  const [saveTitle, setSaveTitle] = useState('');
+  const [saveNotes, setSaveNotes] = useState('');
+  const [savingAnalysis, setSavingAnalysis] = useState(false);
+  const [saveFeedback, setSaveFeedback] = useState<{
+    type: 'success' | 'error' | 'info';
+    message: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!selectedCategory) return;
     setInputs(getDefaultInputs(selectedCategory));
     setHorizonYears(Math.min(25, Math.max(5, selectedCategory.lifespanYears)));
+    setSaveFeedback(null);
+    setShowSavePrompt(false);
   }, [selectedCategory]);
+
+  const handleSaveToAccountClick = () => {
+    if (!selectedCategory) return;
+    setSaveFeedback(null);
+
+    if (!currentUser) {
+      savePendingAnalysis({
+        title: `${selectedCategory.name} Upgrade Analysis`,
+        categoryId: selectedCategory.id,
+        categorySnapshot: selectedCategory,
+        inputValues: inputs,
+        horizonYears,
+        createdAt: new Date().toISOString(),
+      });
+      onNavigate('auth');
+      return;
+    }
+
+    if (currentUser.role !== 'Organization') {
+      setSaveFeedback({
+        type: 'info',
+        message:
+          'Only Organization accounts can store saved reports. You can still download PDF or CSV reports anytime.',
+      });
+      return;
+    }
+
+    setSaveTitle(`${selectedCategory.name} Upgrade Analysis`);
+    setSaveNotes('');
+    setShowSavePrompt((prev) => !prev);
+  };
+
+  const handleConfirmSaveAnalysis = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedCategory) return;
+    setSavingAnalysis(true);
+    setSaveFeedback(null);
+    const res = await saveAnalysis(saveTitle, selectedCategory, inputs, horizonYears, saveNotes);
+    setSavingAnalysis(false);
+    if (res.error) {
+      setSaveFeedback({ type: 'error', message: res.error });
+      return;
+    }
+    setShowSavePrompt(false);
+    setSaveFeedback({
+      type: 'success',
+      message: 'Analysis saved to your Organization account. View it anytime under Saved Reports.',
+    });
+  };
 
   const savings = selectedCategory
     ? calculateSavings(selectedCategory, inputs, horizonYears)
@@ -383,10 +449,22 @@ export const CalculatorSection: React.FC<CalculatorSectionProps> = ({ onNavigate
                   </p>
                 </div>
 
-                <div>
+                <div className="space-y-3">
                   <button
                     type="button"
-                    onClick={() => onNavigate(currentUser ? 'dashboard' : 'auth')}
+                    onClick={() => {
+                      if (!currentUser && selectedCategory) {
+                        savePendingAnalysis({
+                          title: `${selectedCategory.name} Upgrade Analysis`,
+                          categoryId: selectedCategory.id,
+                          categorySnapshot: selectedCategory,
+                          inputValues: inputs,
+                          horizonYears,
+                          createdAt: new Date().toISOString(),
+                        });
+                      }
+                      onNavigate(currentUser ? 'dashboard' : 'auth');
+                    }}
                     className="w-full py-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-md transition flex items-center justify-center gap-2 group text-sm sm:text-base"
                   >
                     {currentUser
@@ -394,6 +472,94 @@ export const CalculatorSection: React.FC<CalculatorSectionProps> = ({ onNavigate
                       : 'Like these numbers? Sign in to get real Vendor quotes'}
                     <ArrowRight size={18} className="group-hover:translate-x-1 transition-transform" />
                   </button>
+
+                  <div
+                    className={`grid gap-2.5 ${
+                      currentUser?.role === 'Organization'
+                        ? 'grid-cols-1 sm:grid-cols-2'
+                        : 'grid-cols-1'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setShowReportModal(true)}
+                      className="py-2.5 px-3.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-bold text-xs flex items-center justify-center gap-2 transition shadow-2xs"
+                    >
+                      <Download size={15} className="text-emerald-600" />
+                      Download Report (PDF / CSV)
+                    </button>
+
+                    {currentUser?.role === 'Organization' && (
+                      <button
+                        type="button"
+                        onClick={handleSaveToAccountClick}
+                        className="py-2.5 px-3.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 font-bold text-xs flex items-center justify-center gap-2 transition"
+                      >
+                        <BookmarkPlus size={15} className="text-emerald-700" />
+                        Save Report to Account
+                      </button>
+                    )}
+                  </div>
+
+                  {showSavePrompt && currentUser?.role === 'Organization' && (
+                    <form
+                      onSubmit={handleConfirmSaveAnalysis}
+                      className="p-3.5 rounded-xl bg-slate-50 border border-emerald-200 space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-extrabold text-slate-900">
+                          Save Analysis Snapshot
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setShowSavePrompt(false)}
+                          className="text-slate-400 hover:text-slate-700"
+                          aria-label="Cancel saving analysis"
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        required
+                        value={saveTitle}
+                        onChange={(e) => setSaveTitle(e.target.value)}
+                        placeholder="e.g., Main Plant Tube Lighting Audit"
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      />
+                      <input
+                        type="text"
+                        value={saveNotes}
+                        onChange={(e) => setSaveNotes(e.target.value)}
+                        placeholder="Optional note (building wing, budget cycle, etc.)"
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      />
+                      <button
+                        type="submit"
+                        disabled={savingAnalysis}
+                        className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold rounded-lg transition"
+                      >
+                        {savingAnalysis ? 'Saving Report...' : 'Confirm & Save to Organization Account'}
+                      </button>
+                    </form>
+                  )}
+
+                  {saveFeedback && (
+                    <div
+                      className={`p-3 rounded-xl text-xs font-semibold flex items-start gap-2 border ${
+                        saveFeedback.type === 'success'
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                          : saveFeedback.type === 'error'
+                            ? 'bg-rose-50 border-rose-200 text-rose-800'
+                            : 'bg-amber-50 border-amber-200 text-amber-800'
+                      }`}
+                    >
+                      {saveFeedback.type === 'success' && (
+                        <CheckCircle2 size={15} className="shrink-0 mt-0.5 text-emerald-600" />
+                      )}
+                      <span>{saveFeedback.message}</span>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -668,6 +834,24 @@ export const CalculatorSection: React.FC<CalculatorSectionProps> = ({ onNavigate
           </div>
         )}
       </div>
+
+      {savings && selectedCategory && (
+        <AnalysisReportModal
+          isOpen={showReportModal}
+          onClose={() => setShowReportModal(false)}
+          title={`${selectedCategory.name} Upgrade Analysis`}
+          category={selectedCategory}
+          inputs={inputs}
+          horizonYears={horizonYears}
+          savings={savings}
+          organizationName={currentUser?.name}
+          canSaveToAccount={currentUser?.role === 'Organization'}
+          onSaveToAccount={() => {
+            setShowReportModal(false);
+            handleSaveToAccountClick();
+          }}
+        />
+      )}
     </section>
   );
 };

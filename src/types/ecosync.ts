@@ -140,6 +140,20 @@ export interface PublicImpactStats {
   completedUpgrades: number;
 }
 
+export interface SavedAnalysis {
+  id: string;
+  orgId: string;
+  title: string;
+  categoryId: string | null;
+  categorySnapshot: Category;
+  inputValues: CalculatorInputs;
+  projectedMetrics: ProjectedMetrics;
+  horizonYears: number;
+  notes?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface DisposalLog {
   id: string;
   requirementId: string;

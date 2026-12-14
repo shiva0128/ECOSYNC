@@ -3,6 +3,7 @@ import type {
   Category,
   DisposalLog,
   Requirement,
+  SavedAnalysis,
   UserProfile,
 } from '../types/ecosync';
 import { calculateSavings, getDefaultInputs } from '../utils/savingsCalculator';
@@ -278,3 +279,33 @@ export const initialBids: Bid[] = [
 ];
 
 export const initialDisposalLogs: DisposalLog[] = [];
+
+export const initialSavedAnalyses: SavedAnalysis[] = (() => {
+  const cat = initialCategories[0];
+  const inputs = { ...getDefaultInputs(cat), quantity: 500, runtimeHrs: 12, electricityRate: 9 };
+  const horizonYears = Math.min(25, Math.max(5, cat.lifespanYears));
+  const calc = calculateSavings(cat, inputs, horizonYears);
+  return [
+    {
+      id: 'sa_seed_1',
+      orgId: 'u2',
+      title: 'Pune Plant Bay-2 Tube Lighting Audit',
+      categoryId: cat.id,
+      categorySnapshot: structuredClone(cat),
+      inputValues: inputs,
+      projectedMetrics: {
+        annualSavings: calc.annualSavings,
+        breakevenYears: calc.breakevenYears,
+        co2OffsetTons: calc.co2OffsetTons,
+        eWasteWeightKg: calc.eWasteWeightKg,
+        eWasteBreakdown: calc.eWasteBreakdown,
+        capex: calc.capex,
+        fiveYearSavings: calc.fiveYearSavings,
+      },
+      horizonYears,
+      notes: 'Baseline energy audit prepared for Q3 capital budget review.',
+      createdAt: '2026-07-02T10:15:00.000Z',
+      updatedAt: '2026-07-02T10:15:00.000Z',
+    },
+  ];
+})();

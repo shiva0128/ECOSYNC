@@ -109,6 +109,20 @@ create table if not exists public.disposal_logs (
   last_updated timestamptz not null default now()
 );
 
+create table if not exists public.saved_analyses (
+  id uuid primary key default gen_random_uuid(),
+  org_id uuid not null references public.profiles(id) on delete cascade,
+  title text not null check (char_length(trim(title)) >= 2),
+  category_id uuid references public.categories(id) on delete set null,
+  category_snapshot jsonb not null,
+  input_values jsonb not null,
+  projected_metrics jsonb not null,
+  horizon_years integer not null default 10 check (horizon_years >= 3 and horizon_years <= 25),
+  notes text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
 -- Indexes for foreign keys and hot query filters
 create index if not exists idx_profiles_role on public.profiles(role);
 create index if not exists idx_categories_is_active on public.categories(is_active);
@@ -121,6 +135,8 @@ create index if not exists idx_disposal_logs_recycler_id on public.disposal_logs
 create index if not exists idx_categories_created_by on public.categories(created_by);
 create index if not exists idx_profiles_verified_by on public.profiles(verified_by);
 create index if not exists idx_requirements_category_id on public.requirements(category_id);
+create index if not exists idx_saved_analyses_org_id on public.saved_analyses(org_id);
+create index if not exists idx_saved_analyses_category_id on public.saved_analyses(category_id);
 
 -- 3. INTERNAL HELPERS & TRIGGERS
 create or replace function private.current_user_role()
@@ -245,6 +261,22 @@ drop trigger if exists trg_touch_category_updated_at on public.categories;
 create trigger trg_touch_category_updated_at
   before update on public.categories
   for each row execute function public.touch_category_updated_at();
+
+create or replace function public.touch_saved_analyses_updated_at()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_touch_saved_analyses_updated_at on public.saved_analyses;
+create trigger trg_touch_saved_analyses_updated_at
+  before update on public.saved_analyses
+  for each row execute function public.touch_saved_analyses_updated_at();
 
 -- 4. ATOMIC RPCs (Foolproof Workflow Transitions)
 
@@ -531,6 +563,7 @@ grant select, update on public.profiles to authenticated;
 grant select, insert, update on public.requirements to authenticated;
 grant select on public.bids to authenticated;
 grant select, update on public.disposal_logs to authenticated;
+grant select, insert, update, delete on public.saved_analyses to authenticated;
 
 revoke execute on function public.submit_bid(uuid, numeric, integer, integer, text) from anon;
 revoke execute on function public.accept_bid(uuid, uuid, uuid) from anon;
@@ -585,6 +618,7 @@ alter table public.categories enable row level security;
 alter table public.requirements enable row level security;
 alter table public.bids enable row level security;
 alter table public.disposal_logs enable row level security;
+alter table public.saved_analyses enable row level security;
 
 -- Profiles policies
 drop policy if exists "Authenticated users can read profiles" on public.profiles;
@@ -680,6 +714,47 @@ create policy "Assigned recyclers can update disposal logs"
   to authenticated
   using (recycler_id = (select auth.uid()) and private.current_user_role() = 'Recycler'::public.user_role)
   with check (recycler_id = (select auth.uid()) and private.current_user_role() = 'Recycler'::public.user_role);
+
+-- Saved analyses policies (Organization-only private vault)
+drop policy if exists "Organizations can read own saved analyses" on public.saved_analyses;
+create policy "Organizations can read own saved analyses"
+  on public.saved_analyses for select
+  to authenticated
+  using (
+    (select auth.uid()) = org_id
+    and private.current_user_role() = 'Organization'::public.user_role
+  );
+
+drop policy if exists "Organizations can insert own saved analyses" on public.saved_analyses;
+create policy "Organizations can insert own saved analyses"
+  on public.saved_analyses for insert
+  to authenticated
+  with check (
+    (select auth.uid()) = org_id
+    and private.current_user_role() = 'Organization'::public.user_role
+  );
+
+drop policy if exists "Organizations can update own saved analyses" on public.saved_analyses;
+create policy "Organizations can update own saved analyses"
+  on public.saved_analyses for update
+  to authenticated
+  using (
+    (select auth.uid()) = org_id
+    and private.current_user_role() = 'Organization'::public.user_role
+  )
+  with check (
+    (select auth.uid()) = org_id
+    and private.current_user_role() = 'Organization'::public.user_role
+  );
+
+drop policy if exists "Organizations can delete own saved analyses" on public.saved_analyses;
+create policy "Organizations can delete own saved analyses"
+  on public.saved_analyses for delete
+  to authenticated
+  using (
+    (select auth.uid()) = org_id
+    and private.current_user_role() = 'Organization'::public.user_role
+  );
 
 -- 6. SEED INITIAL GOODS CATALOG (Idempotent via slug)
 insert into public.categories (

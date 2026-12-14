@@ -1,9 +1,21 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useData } from '../context/DataContext';
 import { calculateSavings, getDefaultInputs } from '../utils/savingsCalculator';
 import { DynamicCalculatorInputs } from '../components/DynamicCalculatorInputs';
 import { VerifiedBadge } from '../components/VerifiedBadge';
-import type { Bid, CalculatorInputs, DisposalLog, Requirement } from '../types/ecosync';
+import { AnalysisReportModal } from '../components/AnalysisReportModal';
+import {
+  clearPendingAnalysis,
+  getPendingAnalysis,
+  type PendingAnalysisDraft,
+} from '../utils/pendingAnalysis';
+import type {
+  Bid,
+  CalculatorInputs,
+  DisposalLog,
+  Requirement,
+  SavedAnalysis,
+} from '../types/ecosync';
 import {
   CartesianGrid,
   Line,
@@ -15,12 +27,16 @@ import {
 } from 'recharts';
 import {
   Activity,
+  Bookmark,
+  BookmarkPlus,
   Briefcase,
   CheckCircle,
   Download,
+  FileBarChart2,
   Leaf,
   PlusCircle,
   Recycle,
+  RotateCcw,
   Trash2,
   TrendingUp,
   Truck,
@@ -34,13 +50,16 @@ export const OrgDashboard: React.FC = () => {
     requirements,
     bids,
     disposalLogs,
+    savedAnalyses,
     recyclers,
     postRequirement,
     cancelRequirement,
+    saveAnalysis,
+    deleteSavedAnalysis,
     acceptBid,
   } = useData();
 
-  const [activeTab, setActiveTab] = useState<'analyze' | 'procure' | 'dispose'>('analyze');
+  const [activeTab, setActiveTab] = useState<'analyze' | 'procure' | 'dispose' | 'saved'>('analyze');
 
   const [selectedCatId, setSelectedCatId] = useState<string>(activeCategories[0]?.id || '');
   const selectedCategory =
@@ -62,8 +81,25 @@ export const OrgDashboard: React.FC = () => {
   const [pendingAccept, setPendingAccept] = useState<{ req: Requirement; bid: Bid } | null>(null);
   const [selectedRecyclerId, setSelectedRecyclerId] = useState<string>('');
 
+  // Saved Reports & Pending Landing-Page Analysis Draft State
+  const skipNextResetRef = useRef(false);
+  const [pendingDraft, setPendingDraft] = useState<PendingAnalysisDraft | null>(() =>
+    getPendingAnalysis()
+  );
+  const [showSaveModal, setShowSaveModal] = useState(false);
+  const [saveTitle, setSaveTitle] = useState('');
+  const [saveNotes, setSaveNotes] = useState('');
+  const [saveBannerMsg, setSaveBannerMsg] = useState('');
+  const [reportTarget, setReportTarget] = useState<
+    { type: 'live' } | { type: 'saved'; item: SavedAnalysis } | null
+  >(null);
+
   useEffect(() => {
     if (!selectedCategory) return;
+    if (skipNextResetRef.current) {
+      skipNextResetRef.current = false;
+      return;
+    }
     setInputs(getDefaultInputs(selectedCategory));
     setHorizonYears(Math.min(25, Math.max(5, selectedCategory.lifespanYears)));
   }, [selectedCategory]);
@@ -107,6 +143,82 @@ export const OrgDashboard: React.FC = () => {
       setPostSuccess(false);
       setActiveTab('procure');
     }, 1000);
+  };
+
+  const handleOpenSaveModal = () => {
+    if (!selectedCategory) return;
+    setActionError('');
+    setSaveBannerMsg('');
+    setSaveTitle(`${selectedCategory.name} Upgrade Analysis`);
+    setSaveNotes('');
+    setShowSaveModal(true);
+  };
+
+  const handleConfirmSaveReport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedCategory) return;
+    setActionError('');
+    setSubmitting(true);
+    const res = await saveAnalysis(saveTitle, selectedCategory, inputs, horizonYears, saveNotes);
+    setSubmitting(false);
+    if (res.error) {
+      setActionError(res.error);
+      return;
+    }
+    setShowSaveModal(false);
+    setSaveBannerMsg('Analysis saved to your Saved Reports tab.');
+  };
+
+  const handleLoadIntoCalculator = (
+    categoryId: string | null,
+    categorySlug: string,
+    loadedInputs: CalculatorInputs,
+    loadedHorizon: number
+  ) => {
+    const targetCat =
+      activeCategories.find((c) => c.id === categoryId) ||
+      activeCategories.find((c) => c.slug === categorySlug);
+    if (!targetCat) {
+      setActionError(
+        'That equipment category is currently archived. You can still download its PDF/CSV report or post it directly from Saved Reports.'
+      );
+      return;
+    }
+    if (targetCat.id !== selectedCategory?.id) {
+      skipNextResetRef.current = true;
+      setSelectedCatId(targetCat.id);
+    }
+    setInputs({ ...loadedInputs });
+    setHorizonYears(loadedHorizon);
+    setActionError('');
+    setActiveTab('analyze');
+  };
+
+  const handleSavePendingDraft = async () => {
+    if (!pendingDraft) return;
+    setActionError('');
+    setSubmitting(true);
+    const res = await saveAnalysis(
+      pendingDraft.title,
+      pendingDraft.categorySnapshot,
+      pendingDraft.inputValues,
+      pendingDraft.horizonYears,
+      'Saved from Landing Page Calculator'
+    );
+    setSubmitting(false);
+    if (res.error) {
+      setActionError(res.error);
+      return;
+    }
+    handleLoadIntoCalculator(
+      pendingDraft.categoryId,
+      pendingDraft.categorySnapshot.slug,
+      pendingDraft.inputValues,
+      pendingDraft.horizonYears
+    );
+    clearPendingAnalysis();
+    setPendingDraft(null);
+    setSaveBannerMsg('Landing page analysis saved to your account and loaded in the calculator.');
   };
 
   const openAcceptModal = (req: Requirement, bid: Bid) => {
@@ -172,11 +284,11 @@ EcoSync Compliance Registry`;
             Model infrastructure upgrades, compare vendor bids, choose recyclers, and track ESG compliance.
           </p>
         </div>
-        <div className="flex bg-slate-100 border border-slate-200 rounded-lg p-1 text-xs shadow-inner">
+        <div className="flex flex-wrap bg-slate-100 border border-slate-200 rounded-lg p-1 text-xs shadow-inner">
           <button
             type="button"
             onClick={() => setActiveTab('analyze')}
-            className={`px-4 py-2 font-bold rounded transition ${
+            className={`px-3.5 py-2 font-bold rounded transition ${
               activeTab === 'analyze'
                 ? 'bg-emerald-600 text-white shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
@@ -187,7 +299,7 @@ EcoSync Compliance Registry`;
           <button
             type="button"
             onClick={() => setActiveTab('procure')}
-            className={`px-4 py-2 font-bold rounded transition ${
+            className={`px-3.5 py-2 font-bold rounded transition ${
               activeTab === 'procure'
                 ? 'bg-emerald-600 text-white shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
@@ -198,7 +310,7 @@ EcoSync Compliance Registry`;
           <button
             type="button"
             onClick={() => setActiveTab('dispose')}
-            className={`px-4 py-2 font-bold rounded transition ${
+            className={`px-3.5 py-2 font-bold rounded transition ${
               activeTab === 'dispose'
                 ? 'bg-emerald-600 text-white shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
@@ -206,8 +318,70 @@ EcoSync Compliance Registry`;
           >
             3. Dispose ({myDisposals.length})
           </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('saved')}
+            className={`px-3.5 py-2 font-bold rounded transition inline-flex items-center gap-1.5 ${
+              activeTab === 'saved'
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Bookmark size={13} />
+            4. Saved Reports ({savedAnalyses.length})
+          </button>
         </div>
       </div>
+
+      {pendingDraft && (
+        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+          <div className="flex items-start gap-2.5">
+            <BookmarkPlus size={18} className="text-emerald-700 shrink-0 mt-0.5" />
+            <div>
+              <p className="text-xs font-extrabold text-emerald-950">
+                Ready to save your calculation from the landing page?
+              </p>
+              <p className="text-[11px] text-emerald-800 mt-0.5">
+                Draft: <strong>{pendingDraft.title}</strong> ({pendingDraft.inputValues.quantity}{' '}
+                {pendingDraft.categorySnapshot.unitLabel}, {pendingDraft.horizonYears}-year horizon)
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={handleSavePendingDraft}
+              className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition"
+            >
+              Save &amp; Load in Calculator
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                clearPendingAnalysis();
+                setPendingDraft(null);
+              }}
+              className="px-3 py-2 rounded-lg bg-white hover:bg-slate-100 border border-emerald-200 text-slate-600 font-semibold text-xs transition"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
+      {saveBannerMsg && (
+        <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-semibold flex items-center justify-between gap-2">
+          <span>{saveBannerMsg}</span>
+          <button
+            type="button"
+            onClick={() => setSaveBannerMsg('')}
+            className="text-emerald-700 hover:text-emerald-950"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
       {actionError && (
         <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-xl text-xs font-semibold">
@@ -235,7 +409,7 @@ EcoSync Compliance Registry`;
               compact
             />
 
-            <div>
+            <div className="space-y-2.5">
               <button
                 type="button"
                 disabled={submitting}
@@ -245,6 +419,26 @@ EcoSync Compliance Registry`;
                 <PlusCircle size={16} />
                 {submitting ? 'Posting...' : 'Post Requirement to Marketplace'}
               </button>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setReportTarget({ type: 'live' })}
+                  className="py-2.5 px-3 bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-bold rounded-lg text-xs flex items-center justify-center gap-1.5 transition"
+                >
+                  <Download size={14} className="text-emerald-600" />
+                  Download Report (PDF / CSV)
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenSaveModal}
+                  className="py-2.5 px-3 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 font-bold rounded-lg text-xs flex items-center justify-center gap-1.5 transition"
+                >
+                  <BookmarkPlus size={14} className="text-emerald-700" />
+                  Save to Account
+                </button>
+              </div>
+
               {postSuccess && (
                 <p className="text-xs text-center text-emerald-600 font-semibold mt-2">
                   Requirement posted! Routing to Procurement board...
@@ -649,6 +843,297 @@ EcoSync Compliance Registry`;
           </div>
         </div>
       )}
+
+      {/* SAVED REPORTS TAB */}
+      {activeTab === 'saved' && (
+        <div className="space-y-5 bg-white border border-slate-200 p-6 rounded-2xl shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                <FileBarChart2 size={20} className="text-emerald-600" />
+                Saved Upgrade Analysis Reports
+              </h3>
+              <p className="text-xs text-slate-500 mt-1">
+                Reload past facility calculations, download PDF/CSV reports for stakeholders, or
+                post directly to the B2B marketplace.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab('analyze')}
+              className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition"
+            >
+              <PlusCircle size={14} />
+              New Analysis
+            </button>
+          </div>
+
+          {savedAnalyses.length === 0 ? (
+            <div className="text-center py-12 border-2 border-dashed border-slate-200 rounded-2xl bg-slate-50/70 space-y-3">
+              <Bookmark size={28} className="text-slate-400 mx-auto" />
+              <p className="text-sm font-bold text-slate-700">No saved reports yet</p>
+              <p className="text-xs text-slate-500 max-w-md mx-auto">
+                Run an upgrade model in the Analyze tab and click Save to Account to store scenarios
+                for budget approvals and future comparisons.
+              </p>
+              <button
+                type="button"
+                onClick={() => setActiveTab('analyze')}
+                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg transition"
+              >
+                Open Calculator
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {savedAnalyses.map((item) => {
+                const metrics = item.projectedMetrics;
+                const savedDate = new Date(item.createdAt).toLocaleDateString('en-IN', {
+                  day: '2-digit',
+                  month: 'short',
+                  year: 'numeric',
+                });
+                return (
+                  <div
+                    key={item.id}
+                    className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 flex flex-col justify-between gap-4 hover:border-emerald-300 transition"
+                  >
+                    <div className="space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <h4 className="font-bold text-sm text-slate-900">{item.title}</h4>
+                          <p className="text-[11px] text-slate-500 mt-0.5">
+                            {item.categorySnapshot.name} · Qty {item.inputValues.quantity}{' '}
+                            {item.categorySnapshot.unitLabel} · {item.horizonYears}Y Horizon · Saved{' '}
+                            {savedDate}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await deleteSavedAnalysis(item.id);
+                            if (res.error) setActionError(res.error);
+                          }}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
+                          title="Delete saved report"
+                          aria-label={`Delete ${item.title}`}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                        <div className="bg-white p-2 rounded-lg border border-slate-200">
+                          <span className="text-[10px] text-slate-500 block">Annual Savings</span>
+                          <span className="font-mono font-bold text-emerald-700">
+                            {formatCurrency(metrics.annualSavings)}
+                          </span>
+                        </div>
+                        <div className="bg-white p-2 rounded-lg border border-slate-200">
+                          <span className="text-[10px] text-slate-500 block">Payback</span>
+                          <span className="font-mono font-bold text-slate-900">
+                            {metrics.breakevenYears === null
+                              ? 'N/A'
+                              : `${metrics.breakevenYears} Yrs`}
+                          </span>
+                        </div>
+                        <div className="bg-white p-2 rounded-lg border border-slate-200">
+                          <span className="text-[10px] text-slate-500 block">CO₂ Offset</span>
+                          <span className="font-mono font-bold text-teal-700">
+                            {metrics.co2OffsetTons} T/yr
+                          </span>
+                        </div>
+                        <div className="bg-white p-2 rounded-lg border border-slate-200">
+                          <span className="text-[10px] text-slate-500 block">E-Waste</span>
+                          <span className="font-mono font-bold text-amber-700">
+                            {metrics.eWasteWeightKg} kg
+                          </span>
+                        </div>
+                      </div>
+
+                      {item.notes && (
+                        <p className="text-[11px] text-slate-600 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200">
+                          {item.notes}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleLoadIntoCalculator(
+                            item.categoryId,
+                            item.categorySnapshot.slug,
+                            item.inputValues,
+                            item.horizonYears
+                          )
+                        }
+                        className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 font-bold text-xs inline-flex items-center gap-1.5 transition"
+                      >
+                        <RotateCcw size={12} />
+                        Open in Calculator
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setReportTarget({ type: 'saved', item })}
+                        className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-emerald-700 font-bold text-xs inline-flex items-center gap-1.5 transition"
+                      >
+                        <Download size={12} />
+                        Download Report
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={async () => {
+                          setActionError('');
+                          setSubmitting(true);
+                          const res = await postRequirement(
+                            item.categorySnapshot,
+                            item.inputValues
+                          );
+                          setSubmitting(false);
+                          if (res.error) {
+                            setActionError(res.error);
+                            return;
+                          }
+                          setActiveTab('procure');
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-xs inline-flex items-center gap-1.5 transition ml-auto"
+                      >
+                        <PlusCircle size={12} />
+                        Post to Marketplace
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* SAVE ANALYSIS MODAL */}
+      {showSaveModal && selectedCategory && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+          <form
+            onSubmit={handleConfirmSaveReport}
+            className="bg-white border border-slate-200 rounded-2xl w-full max-w-md p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-start justify-between">
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+                  <BookmarkPlus size={18} className="text-emerald-600" />
+                  Save Analysis Report
+                </h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  Store this {selectedCategory.name} calculation snapshot in your Organization
+                  account for future comparison and stakeholder exports.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSaveModal(false)}
+                className="p-1 text-slate-400 hover:text-slate-700"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Report Title</label>
+                <input
+                  type="text"
+                  required
+                  value={saveTitle}
+                  onChange={(e) => setSaveTitle(e.target.value)}
+                  placeholder="e.g., Head Office LED Retrofit Q3"
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Notes (Optional)
+                </label>
+                <textarea
+                  rows={2}
+                  value={saveNotes}
+                  onChange={(e) => setSaveNotes(e.target.value)}
+                  placeholder="Facility location, internal cost center, or budget notes..."
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+            </div>
+
+            <div className="flex gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowSaveModal(false)}
+                className="w-1/2 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-bold text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-1/2 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg font-bold text-xs shadow"
+              >
+                {submitting ? 'Saving...' : 'Save Report'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* BRANDED ANALYSIS REPORT PREVIEW / PDF / CSV MODAL */}
+      {reportTarget &&
+        (() => {
+          if (reportTarget.type === 'live' && selectedCategory && savings) {
+            return (
+              <AnalysisReportModal
+                isOpen={true}
+                onClose={() => setReportTarget(null)}
+                title={`${selectedCategory.name} Upgrade Analysis`}
+                category={selectedCategory}
+                inputs={inputs}
+                horizonYears={horizonYears}
+                savings={savings}
+                organizationName={currentUser?.name}
+                canSaveToAccount={true}
+                onSaveToAccount={() => {
+                  setReportTarget(null);
+                  handleOpenSaveModal();
+                }}
+              />
+            );
+          }
+          if (reportTarget.type === 'saved') {
+            const savedItem = reportTarget.item;
+            const computed = calculateSavings(
+              savedItem.categorySnapshot,
+              savedItem.inputValues,
+              savedItem.horizonYears
+            );
+            return (
+              <AnalysisReportModal
+                isOpen={true}
+                onClose={() => setReportTarget(null)}
+                title={savedItem.title}
+                category={savedItem.categorySnapshot}
+                inputs={savedItem.inputValues}
+                horizonYears={savedItem.horizonYears}
+                savings={computed}
+                organizationName={currentUser?.name}
+                notes={savedItem.notes}
+                savedAt={savedItem.createdAt}
+              />
+            );
+          }
+          return null;
+        })()}
 
       {/* RECYCLER PICKER MODAL ON BID ACCEPTANCE */}
       {pendingAccept && (

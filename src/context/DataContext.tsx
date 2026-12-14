@@ -5,6 +5,7 @@ import {
   initialCategories,
   initialDisposalLogs,
   initialRequirements,
+  initialSavedAnalyses,
   sandboxUsers,
 } from '../data/seedData';
 import type {
@@ -14,6 +15,7 @@ import type {
   DisposalLog,
   PublicImpactStats,
   Requirement,
+  SavedAnalysis,
   UserProfile,
   UserRole,
 } from '../types/ecosync';
@@ -31,6 +33,7 @@ interface SandboxState {
   requirements: Requirement[];
   bids: Bid[];
   disposalLogs: DisposalLog[];
+  savedAnalyses: SavedAnalysis[];
 }
 
 interface DataContextType {
@@ -45,6 +48,7 @@ interface DataContextType {
   requirements: Requirement[];
   bids: Bid[];
   disposalLogs: DisposalLog[];
+  savedAnalyses: SavedAnalysis[];
   publicStats: PublicImpactStats;
   login: (email: string, password: string) => Promise<ActionResult>;
   signup: (name: string, email: string, password: string, role: Exclude<UserRole, 'Admin' | 'Verifier'>) => Promise<ActionResult>;
@@ -60,6 +64,14 @@ interface DataContextType {
   toggleCategoryActive: (categoryId: string, isActive: boolean) => Promise<ActionResult>;
   postRequirement: (category: Category, inputValues: CalculatorInputs) => Promise<ActionResult>;
   cancelRequirement: (requirementId: string) => Promise<ActionResult>;
+  saveAnalysis: (
+    title: string,
+    category: Category,
+    inputValues: CalculatorInputs,
+    horizonYears: number,
+    notes?: string
+  ) => Promise<ActionResult>;
+  deleteSavedAnalysis: (analysisId: string) => Promise<ActionResult>;
   submitBid: (
     requirementId: string,
     pricePerUnit: number,
@@ -84,6 +96,7 @@ function createInitialSandboxState(): SandboxState {
     requirements: structuredClone(initialRequirements),
     bids: structuredClone(initialBids),
     disposalLogs: structuredClone(initialDisposalLogs),
+    savedAnalyses: structuredClone(initialSavedAnalyses),
   };
 }
 
@@ -192,6 +205,22 @@ function mapDisposalLog(row: Record<string, any>, profileMap: Map<string, UserPr
   };
 }
 
+function mapSavedAnalysis(row: Record<string, any>): SavedAnalysis {
+  return {
+    id: row.id,
+    orgId: row.org_id,
+    title: row.title,
+    categoryId: row.category_id ?? null,
+    categorySnapshot: row.category_snapshot,
+    inputValues: row.input_values || {},
+    projectedMetrics: row.projected_metrics,
+    horizonYears: Number(row.horizon_years ?? 5),
+    notes: row.notes ?? null,
+    createdAt: String(row.created_at || ''),
+    updatedAt: String(row.updated_at || ''),
+  };
+}
+
 export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [isDemoMode, setIsDemoMode] = useState<boolean>(() => {
     return sessionStorage.getItem(SANDBOX_STORAGE_KEY) !== null;
@@ -201,7 +230,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const saved = sessionStorage.getItem(SANDBOX_STORAGE_KEY);
     if (saved) {
       try {
-        return JSON.parse(saved) as SandboxState;
+        const parsed = JSON.parse(saved) as Partial<SandboxState>;
+        const defaults = createInitialSandboxState();
+        return {
+          ...defaults,
+          ...parsed,
+          savedAnalyses: parsed.savedAnalyses ?? defaults.savedAnalyses,
+        };
       } catch {
         return createInitialSandboxState();
       }
@@ -219,6 +254,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [liveRequirements, setLiveRequirements] = useState<Requirement[]>([]);
   const [liveBids, setLiveBids] = useState<Bid[]>([]);
   const [liveDisposalLogs, setLiveDisposalLogs] = useState<DisposalLog[]>([]);
+  const [liveSavedAnalyses, setLiveSavedAnalyses] = useState<SavedAnalysis[]>([]);
   const [publicStats, setPublicStats] = useState<PublicImpactStats>({
     eWasteRecycledKg: 0,
     co2PreventedTons: 0,
@@ -273,6 +309,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setLiveRequirements([]);
           setLiveBids([]);
           setLiveDisposalLogs([]);
+          setLiveSavedAnalyses([]);
           return;
         }
 
@@ -297,6 +334,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setLiveRequirements((reqsRes.data || []).map((r) => mapRequirement(r, profileMap)));
         setLiveBids((bidsRes.data || []).map((b) => mapBid(b, profileMap)));
         setLiveDisposalLogs((logsRes.data || []).map((l) => mapDisposalLog(l, profileMap)));
+
+        if (me?.role === 'Organization') {
+          const { data: savedRows } = await supabase
+            .from('saved_analyses')
+            .select('*')
+            .order('created_at', { ascending: false });
+          setLiveSavedAnalyses((savedRows || []).map(mapSavedAnalysis));
+        } else {
+          setLiveSavedAnalyses([]);
+        }
       } finally {
         setIsLoading(false);
       }
@@ -451,6 +498,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const requirements = isDemoMode ? sandbox.requirements : liveRequirements;
   const bids = isDemoMode ? sandbox.bids : liveBids;
   const disposalLogs = isDemoMode ? sandbox.disposalLogs : liveDisposalLogs;
+  const savedAnalyses = useMemo(() => {
+    if (!currentUser || currentUser.role !== 'Organization') return [];
+    const list = isDemoMode ? (sandbox.savedAnalyses ?? []) : liveSavedAnalyses;
+    return list.filter((item) => item.orgId === currentUser.id);
+  }, [currentUser, isDemoMode, sandbox.savedAnalyses, liveSavedAnalyses]);
 
   const recyclers = useMemo(() => {
     return users
@@ -621,6 +673,95 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const toggleCategoryActive = async (categoryId: string, isActive: boolean): Promise<ActionResult> => {
     return updateCategory(categoryId, { isActive });
+  };
+
+  // Organization: Save calculator analysis snapshot for future reuse
+  const saveAnalysis = async (
+    title: string,
+    category: Category,
+    inputValues: CalculatorInputs,
+    horizonYears: number,
+    notes?: string
+  ): Promise<ActionResult> => {
+    if (!currentUser || currentUser.role !== 'Organization') {
+      return { error: 'Only registered Organization accounts can save analysis reports.' };
+    }
+    const trimmedTitle = title.trim() || `${category.name} Upgrade Analysis`;
+    const calc = calculateSavings(category, inputValues, horizonYears);
+    const projectedMetrics = {
+      annualSavings: calc.annualSavings,
+      breakevenYears: calc.breakevenYears,
+      co2OffsetTons: calc.co2OffsetTons,
+      eWasteWeightKg: calc.eWasteWeightKg,
+      eWasteBreakdown: calc.eWasteBreakdown,
+      capex: calc.capex,
+      fiveYearSavings: calc.fiveYearSavings,
+    };
+
+    if (isDemoMode) {
+      const nowIso = new Date().toISOString();
+      const newSaved: SavedAnalysis = {
+        id: 'sa_' + Math.random().toString(36).substring(2, 9),
+        orgId: currentUser.id,
+        title: trimmedTitle,
+        categoryId: category.id,
+        categorySnapshot: structuredClone(category),
+        inputValues: { ...inputValues },
+        projectedMetrics,
+        horizonYears: calc.horizonYears,
+        notes: notes?.trim() || null,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      setSandbox((prev) => ({
+        ...prev,
+        savedAnalyses: [newSaved, ...(prev.savedAnalyses ?? [])],
+      }));
+      return {};
+    }
+
+    if (!supabase) return { error: 'Supabase not configured.' };
+
+    const { error } = await supabase.from('saved_analyses').insert({
+      org_id: currentUser.id,
+      title: trimmedTitle,
+      category_id: category.id,
+      category_snapshot: category,
+      input_values: inputValues,
+      projected_metrics: projectedMetrics,
+      horizon_years: calc.horizonYears,
+      notes: notes?.trim() || null,
+    });
+    if (error) return { error: error.message };
+    await refreshData();
+    return {};
+  };
+
+  const deleteSavedAnalysis = async (analysisId: string): Promise<ActionResult> => {
+    if (!currentUser || currentUser.role !== 'Organization') {
+      return { error: 'Only registered Organization accounts can delete saved analyses.' };
+    }
+
+    if (isDemoMode) {
+      setSandbox((prev) => ({
+        ...prev,
+        savedAnalyses: (prev.savedAnalyses ?? []).filter(
+          (item) => !(item.id === analysisId && item.orgId === currentUser.id)
+        ),
+      }));
+      return {};
+    }
+
+    if (!supabase) return { error: 'Supabase not configured.' };
+
+    const { error } = await supabase
+      .from('saved_analyses')
+      .delete()
+      .eq('id', analysisId)
+      .eq('org_id', currentUser.id);
+    if (error) return { error: error.message };
+    await refreshData();
+    return {};
   };
 
   // Organization: Post requirement (snapshots category & metrics)
@@ -905,6 +1046,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         requirements,
         bids,
         disposalLogs,
+        savedAnalyses,
         publicStats,
         login,
         signup,
@@ -920,6 +1062,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         toggleCategoryActive,
         postRequirement,
         cancelRequirement,
+        saveAnalysis,
+        deleteSavedAnalysis,
         submitBid,
         acceptBid,
         updateDisposalStatus,
