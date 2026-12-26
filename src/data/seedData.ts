@@ -6,7 +6,7 @@ import type {
   SavedAnalysis,
   UserProfile,
 } from '../types/ecosync';
-import { calculateSavings, getDefaultInputs } from '../utils/savingsCalculator';
+import { calculateSavings, getDefaultInputs } from '../utils/savingsCalculator.ts';
 
 export const sandboxUsers: UserProfile[] = [
   { id: 'u1', name: 'EcoSync Governor', email: 'admin@ecosync.com', role: 'Admin', isVerified: true, rating: 5.0 },
@@ -14,6 +14,7 @@ export const sandboxUsers: UserProfile[] = [
   { id: 'u3', name: 'Apex Electronics Retail', email: 'apex@ecosync.com', role: 'Organization', isVerified: false, rating: 4.7 },
   { id: 'u4', name: 'GreenVolt Hardware Solutions', email: 'greenvolt@ecosync.com', role: 'Vendor', isVerified: true, rating: 4.8 },
   { id: 'u5', name: 'BriteLight LED Suppliers', email: 'britelight@ecosync.com', role: 'Vendor', isVerified: false, rating: 4.5 },
+  { id: 'u9', name: 'EcoBeam Lighting Systems', email: 'ecobeam@ecosync.com', role: 'Vendor', isVerified: true, rating: 4.7 },
   { id: 'u6', name: 'CleanCycle E-Waste Recyclers', email: 'cleancycle@ecosync.com', role: 'Recycler', isVerified: true, rating: 4.9 },
   { id: 'u7', name: 'EcoMelt Metals & Plastics', email: 'ecomelt@ecosync.com', role: 'Recycler', isVerified: false, rating: 4.6 },
   { id: 'u8', name: 'Priya Sharma (Compliance)', email: 'verifier@ecosync.com', role: 'Verifier', isVerified: true, rating: 5.0 },
@@ -267,14 +268,29 @@ export const initialBids: Bid[] = [
     vendorId: 'u5',
     vendorName: 'BriteLight LED Suppliers',
     vendorVerified: false,
-    pricePerUnit: 310,
-    totalAmount: 372000,
-    deliveryTimelineDays: 20,
-    warrantyYears: 3,
-    vendorNotes: 'Standard bulk pallet delivery.',
+    pricePerUnit: 215,
+    totalAmount: 258000,
+    deliveryTimelineDays: 28,
+    warrantyYears: 1,
+    vendorNotes: 'Economy uncertified batch, pallet drop only.',
     rating: 4.5,
     status: 'Pending',
     dateSubmitted: '2026-07-02',
+  },
+  {
+    id: 'b3',
+    requirementId: 'r1',
+    vendorId: 'u9',
+    vendorName: 'EcoBeam Lighting Systems',
+    vendorVerified: true,
+    pricePerUnit: 345,
+    totalAmount: 414000,
+    deliveryTimelineDays: 10,
+    warrantyYears: 5,
+    vendorNotes: 'BEE 5-star rated tubes with 4kV surge protection.',
+    rating: 4.7,
+    status: 'Pending',
+    dateSubmitted: '2026-07-03',
   },
 ];
 

@@ -1,19 +1,21 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useData } from '../../context/DataContext';
 import {
   calculateSavings,
   compareUpgradeToFd,
   getDefaultInputs,
 } from '../../utils/savingsCalculator';
+import { runMonteCarloForecast } from '../../utils/ml';
 import { DynamicCalculatorInputs } from '../DynamicCalculatorInputs';
 import type { CalculatorInputs } from '../../types/ecosync';
 import {
+  Area,
   Bar,
   BarChart,
   CartesianGrid,
+  ComposedChart,
   Legend,
   Line,
-  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -30,8 +32,10 @@ import {
   Download,
   Globe,
   HelpCircle,
+  Info,
   Landmark,
   Leaf,
+  Sparkles,
   Trash2,
   TrendingUp,
   X,
@@ -59,6 +63,8 @@ export const CalculatorSection: React.FC<CalculatorSectionProps> = ({ onNavigate
   );
   const [showFormula, setShowFormula] = useState(false);
   const [scaleMultiplier, setScaleMultiplier] = useState<1 | 1000>(1);
+  const [enableMlForecast, setEnableMlForecast] = useState(false);
+  const [showMlAssumptions, setShowMlAssumptions] = useState(false);
   const [showReportModal, setShowReportModal] = useState(false);
   const [showSavePrompt, setShowSavePrompt] = useState(false);
   const [saveTitle, setSaveTitle] = useState('');
@@ -126,9 +132,18 @@ export const CalculatorSection: React.FC<CalculatorSectionProps> = ({ onNavigate
     });
   };
 
-  const savings = selectedCategory
-    ? calculateSavings(selectedCategory, inputs, horizonYears)
-    : null;
+  const savings = useMemo(
+    () => (selectedCategory ? calculateSavings(selectedCategory, inputs, horizonYears) : null),
+    [selectedCategory, inputs, horizonYears]
+  );
+
+  const mlForecast = useMemo(
+    () =>
+      enableMlForecast && selectedCategory && savings
+        ? runMonteCarloForecast(selectedCategory, inputs, horizonYears, savings)
+        : null,
+    [enableMlForecast, selectedCategory, inputs, horizonYears, savings]
+  );
 
   const fdComparison = savings
     ? compareUpgradeToFd(
@@ -666,25 +681,55 @@ export const CalculatorSection: React.FC<CalculatorSectionProps> = ({ onNavigate
         {savings && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
             <div className="bg-white border border-slate-200 p-6 rounded-2xl space-y-4 shadow-sm">
-              <div>
-                <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                  <span>{savings.horizonYears}-Year Cost Comparison: Keep Old vs. Upgrade</span>
-                  <span
-                    title="TCO (Total Cost of Ownership) adds up purchase cost, electricity/fuel bills, and maintenance over time."
-                    className="text-slate-400 hover:text-emerald-600 cursor-help"
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                    <span>{savings.horizonYears}-Year Cost Comparison: Keep Old vs. Upgrade</span>
+                    <span
+                      title="TCO (Total Cost of Ownership) adds up purchase cost, electricity/fuel bills, and maintenance over time."
+                      className="text-slate-400 hover:text-emerald-600 cursor-help"
+                    >
+                      <HelpCircle size={15} />
+                    </span>
+                  </h3>
+                  <p className="text-slate-500 text-xs mt-0.5">
+                    {enableMlForecast
+                      ? 'Probabilistic confidence band across 1,000 energy tariff & usage scenarios.'
+                      : 'Cumulative spend including lifecycle replacements: Keep old gear vs. EcoSync upgrade.'}
+                  </p>
+                </div>
+
+                <div className="inline-flex bg-slate-100 border border-slate-200 rounded-xl p-1 text-[11px] font-bold shrink-0 self-start">
+                  <button
+                    type="button"
+                    onClick={() => setEnableMlForecast(false)}
+                    className={`px-2.5 py-1.5 rounded-lg transition ${
+                      !enableMlForecast
+                        ? 'bg-white text-slate-900 shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
                   >
-                    <HelpCircle size={15} />
-                  </span>
-                </h3>
-                <p className="text-slate-500 text-xs">
-                  Cumulative spend including lifecycle replacements: Keep old gear vs. EcoSync
-                  upgrade.
-                </p>
+                    Baseline
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEnableMlForecast(true)}
+                    className={`px-2.5 py-1.5 rounded-lg transition inline-flex items-center gap-1 ${
+                      enableMlForecast
+                        ? 'bg-emerald-600 text-white shadow-2xs'
+                        : 'text-slate-600 hover:text-emerald-700'
+                    }`}
+                  >
+                    <Sparkles size={12} />
+                    ML Forecast
+                  </button>
+                </div>
               </div>
+
               <div className="h-72 w-full text-xs">
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart
-                    data={savings.tcoData}
+                  <ComposedChart
+                    data={enableMlForecast && mlForecast ? mlForecast.series : savings.tcoData}
                     margin={{ top: 10, right: 10, left: 10, bottom: 0 }}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
@@ -698,30 +743,142 @@ export const CalculatorSection: React.FC<CalculatorSectionProps> = ({ onNavigate
                       tickFormatter={(val) => `₹${(val / 100000).toFixed(1)}L`}
                     />
                     <Tooltip
-                      contentStyle={{ backgroundColor: '#ffffff', borderColor: '#cbd5e1' }}
+                      contentStyle={{
+                        backgroundColor: '#ffffff',
+                        borderColor: '#cbd5e1',
+                        borderRadius: '10px',
+                      }}
                       labelFormatter={(label) => `Year ${label}`}
-                      formatter={(value: any) => [formatCurrency(Number(value)), '']}
+                      formatter={(value: any, name: any) => {
+                        if (Array.isArray(value)) {
+                          return [
+                            `${formatCompactInr(Number(value[0]))} to ${formatCompactInr(
+                              Number(value[1])
+                            )}`,
+                            String(name),
+                          ];
+                        }
+                        return [formatCurrency(Number(value)), String(name)];
+                      }}
                     />
                     <Legend verticalAlign="top" height={36} />
-                    <Line
-                      type="monotone"
-                      dataKey="legacyCost"
-                      name="Keep Old Gear"
-                      stroke="#f59e0b"
-                      strokeWidth={2.5}
-                      dot={{ r: 3 }}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="upgradeCost"
-                      name="EcoSync Upgrade"
-                      stroke="#10b981"
-                      strokeWidth={2.5}
-                      dot={{ r: 3 }}
-                    />
-                  </LineChart>
+                    {enableMlForecast && mlForecast ? (
+                      <>
+                        <Area
+                          type="monotone"
+                          dataKey="legacyBand"
+                          name="Keep Old Range (P10-P90)"
+                          stroke="none"
+                          fill="#f59e0b"
+                          fillOpacity={0.14}
+                          isAnimationActive={false}
+                        />
+                        <Area
+                          type="monotone"
+                          dataKey="upgradeBand"
+                          name="Upgrade Range (P10-P90)"
+                          stroke="none"
+                          fill="#10b981"
+                          fillOpacity={0.18}
+                          isAnimationActive={false}
+                        />
+                        <Line
+                          type="monotone"
+                          dataKey="legacyP50"
+                          name="Keep Old (Tariff-Adj. P50)"
+                          stroke="#f59e0b"
+                          strokeWidth={2.5}
+                          dot={{ r: 3 }}
+                        />
+                        <Line
+                          type="monotone"
+                          dataKey="upgradeP50"
+                          name="EcoSync Upgrade (Expected P50)"
+                          stroke="#10b981"
+                          strokeWidth={2.5}
+                          dot={{ r: 3 }}
+                        />
+                      </>
+                    ) : (
+                      <>
+                        <Line
+                          type="monotone"
+                          dataKey="legacyCost"
+                          name="Keep Old Gear"
+                          stroke="#f59e0b"
+                          strokeWidth={2.5}
+                          dot={{ r: 3 }}
+                        />
+                        <Line
+                          type="monotone"
+                          dataKey="upgradeCost"
+                          name="EcoSync Upgrade"
+                          stroke="#10b981"
+                          strokeWidth={2.5}
+                          dot={{ r: 3 }}
+                        />
+                      </>
+                    )}
+                  </ComposedChart>
                 </ResponsiveContainer>
               </div>
+
+              {enableMlForecast && mlForecast && (
+                <div className="rounded-xl bg-emerald-50/80 border border-emerald-200 p-3.5 space-y-2.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 font-extrabold text-emerald-900">
+                      <Sparkles size={14} className="text-emerald-600 shrink-0" />
+                      <span>
+                        {mlForecast.fdBeatProbabilityPct}% probability of outperforming a{' '}
+                        {mlForecast.fdRatePct}% Bank FD over {mlForecast.horizonYears} years
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowMlAssumptions((prev) => !prev)}
+                      className="text-[11px] font-bold text-emerald-800 hover:text-emerald-950 inline-flex items-center gap-1"
+                    >
+                      <Info size={12} />
+                      {showMlAssumptions ? 'Hide Math' : 'Assumptions'}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="bg-white rounded-lg p-2 border border-emerald-100">
+                      <span className="block text-[10px] text-slate-500 font-semibold">
+                        Conservative (P10)
+                      </span>
+                      <span className="font-mono font-bold text-slate-900">
+                        {formatCompactInr(mlForecast.conservativeNetSavings)}
+                      </span>
+                    </div>
+                    <div className="bg-white rounded-lg p-2 border border-emerald-200">
+                      <span className="block text-[10px] text-emerald-700 font-semibold">
+                        Expected (P50)
+                      </span>
+                      <span className="font-mono font-bold text-emerald-700">
+                        {formatCompactInr(mlForecast.expectedNetSavings)}
+                      </span>
+                    </div>
+                    <div className="bg-white rounded-lg p-2 border border-emerald-100">
+                      <span className="block text-[10px] text-slate-500 font-semibold">
+                        Optimistic (P90)
+                      </span>
+                      <span className="font-mono font-bold text-slate-900">
+                        {formatCompactInr(mlForecast.optimisticNetSavings)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {showMlAssumptions && (
+                    <ul className="text-[11px] text-slate-700 space-y-1 pt-1.5 border-t border-emerald-200/80 list-disc pl-4">
+                      {mlForecast.assumptions.map((item) => (
+                        <li key={item}>{item}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="bg-white border border-slate-200 p-6 rounded-2xl space-y-4 shadow-sm">

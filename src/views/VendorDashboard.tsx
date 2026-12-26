@@ -1,8 +1,17 @@
 import React, { useState } from 'react';
 import { useData } from '../context/DataContext';
 import { VerifiedBadge } from '../components/VerifiedBadge';
+import { previewVendorBidScore } from '../utils/ml';
 import type { Requirement } from '../types/ecosync';
-import { Briefcase, CheckCircle, Clock, ShieldCheck, XCircle } from 'lucide-react';
+import {
+  AlertTriangle,
+  Briefcase,
+  CheckCircle,
+  Clock,
+  ShieldCheck,
+  Sparkles,
+  XCircle,
+} from 'lucide-react';
 
 export const VendorDashboard: React.FC = () => {
   const { currentUser, requirements, bids, submitBid } = useData();
@@ -376,6 +385,39 @@ export const VendorDashboard: React.FC = () => {
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded text-slate-900"
                   />
                 </div>
+
+                {pricePerUnit > 0 &&
+                  (() => {
+                    const precheck = previewVendorBidScore(
+                      pricePerUnit,
+                      warrantyYears,
+                      timelineDays,
+                      Boolean(currentUser?.isVerified),
+                      currentUser?.rating ?? 5,
+                      selectedReq
+                    );
+                    const isWarning = precheck.status !== 'normal';
+                    return (
+                      <div
+                        className={`p-3 rounded-lg border text-[11px] space-y-1 ${
+                          precheck.status === 'cheap_trap'
+                            ? 'bg-rose-50 border-rose-200 text-rose-800'
+                            : precheck.status === 'high_markup'
+                            ? 'bg-amber-50 border-amber-200 text-amber-800'
+                            : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between font-bold">
+                          <span className="inline-flex items-center gap-1.5">
+                            {isWarning ? <AlertTriangle size={13} /> : <Sparkles size={13} />}
+                            EcoGuard Pre-Check
+                          </span>
+                          <span className="font-mono">Est. {precheck.estimatedScore}/100</span>
+                        </div>
+                        <p className="opacity-90">{precheck.message}</p>
+                      </div>
+                    );
+                  })()}
 
                 <div className="flex gap-3 pt-2">
                   <button
